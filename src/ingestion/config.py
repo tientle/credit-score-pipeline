@@ -75,9 +75,9 @@ LENDINGCLUB_REQUIRED_COLUMNS = _env_list(
         "loan_status",
     ],
 )
-# Expected row count of the raw file; a mismatch only logs a warning.
-# None until verified on the first real run (set it then).
-LENDINGCLUB_EXPECTED_ROWS = _env_int("LENDINGCLUB_EXPECTED_ROWS", None)
+# Expected row count of the raw file (verified 2026-11-29: 2,260,668 loans
+# + 33 summary rows at the end of the CSV). A mismatch only logs a warning.
+LENDINGCLUB_EXPECTED_ROWS = _env_int("LENDINGCLUB_EXPECTED_ROWS", 2_260_701)
 
 # ---- FRED --------------------------------------------------------------------
 # Public CSV endpoint behind every FRED chart; it needs no API key, so there is
