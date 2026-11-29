@@ -43,30 +43,41 @@ METADATA_DIR = DATA_DIR / "metadata"  # manifests + run log
 LOG_DIR = Path(os.getenv("LOG_DIR", PROJECT_ROOT / "logs"))
 
 # ---- LendingClub -------------------------------------------------------------
-LENDINGCLUB_SOURCE = os.getenv(
-    "LENDINGCLUB_SOURCE", str(LANDING_DIR / "lendingclub" / "loans.csv")
+# Full LendingClub "accepted loans" dataset (2007-2018Q4), CC0 license,
+# mirrored on Hugging Face. Downloaded once into data/landing/lendingclub/.
+LENDINGCLUB_SOURCE_URL = os.getenv(
+    "LENDINGCLUB_SOURCE_URL",
+    "https://huggingface.co/datasets/codesignal/lending-club-loan-accepted",
 )
-LENDINGCLUB_SOURCE_URL = os.getenv("LENDINGCLUB_SOURCE_URL", "")
+LENDINGCLUB_SOURCE = os.getenv(
+    "LENDINGCLUB_SOURCE",
+    "https://huggingface.co/datasets/codesignal/lending-club-loan-accepted"
+    "/resolve/main/accepted_2007_to_2018Q4.csv",
+)
 LENDINGCLUB_OUTPUT_NAME = "loans.parquet"
 
 # Columns downstream steps depend on. Ingestion fails fast if any is missing,
 # so a wrong or changed file is caught here instead of three steps later.
-# TODO(team): align this list with the actual 27 columns of our dataset.
 LENDINGCLUB_REQUIRED_COLUMNS = _env_list(
     "LENDINGCLUB_REQUIRED_COLUMNS",
     [
+        "id",
         "loan_amnt",
         "term",
         "int_rate",
         "grade",
+        "sub_grade",
         "annual_inc",
         "dti",
+        "fico_range_low",
+        "fico_range_high",
         "issue_d",
         "loan_status",
     ],
 )
-# Row count documented in the proposal; a mismatch only logs a warning.
-LENDINGCLUB_EXPECTED_ROWS = _env_int("LENDINGCLUB_EXPECTED_ROWS", 331_865)
+# Expected row count of the raw file; a mismatch only logs a warning.
+# None until verified on the first real run (set it then).
+LENDINGCLUB_EXPECTED_ROWS = _env_int("LENDINGCLUB_EXPECTED_ROWS", None)
 
 # ---- FRED --------------------------------------------------------------------
 # Public CSV endpoint behind every FRED chart; it needs no API key, so there is
