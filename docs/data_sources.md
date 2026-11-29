@@ -1,10 +1,10 @@
 # Data Sources & Ingestion
 
-Owner: Gulnar Gasimzade (Person 1, Data Ingestion)
+Owner: Gulnar Gasimzade 
 
 This page explains where our data comes from, how to ingest it, what the
-ingestion layer produces, and the data limitations the rest of the team
-should know about.
+ingestion layer produces, and the data facts and limitations the rest of
+the team should know about.
 
 ---
 
@@ -12,15 +12,22 @@ should know about.
 
 ### LendingClub loan data
 
-- **What:** loan-level records — credit information, income,
+- **What:** all loans accepted by LendingClub from 2007 to 2018 Q4,
+  with credit information (including FICO ranges), income,
   debt-to-income, loan characteristics, interest rates and repayment
-  outcomes.
-- **Size (per proposal):** 331,865 loans x 27 columns.
-- **Provider:** LendingClub, via `TODO: dataset link (e.g. Kaggle page)`.
-- **Access:** manual download into `data/landing/lendingclub/`
-  (or a direct URL in `LENDINGCLUB_SOURCE`).
-- **Formats accepted:** `.csv`, `.csv.gz`, `.zip` (one CSV inside).
-- **Role in the project:** borrower features, loan pricing, default outcome.
+  status.
+- **Dataset page:**
+  https://huggingface.co/datasets/codesignal/lending-club-loan-accepted
+- **Direct download (used by the pipeline):**
+  https://huggingface.co/datasets/codesignal/lending-club-loan-accepted/resolve/main/accepted_2007_to_2018Q4.csv
+- **Provider:** LendingClub public loan data, mirrored on Hugging Face.
+- **License:** CC0 1.0 (public domain).
+- **Size (verified 2026-11-29):** 1,597 MB CSV, **2,260,701 rows x 151
+  columns** = 2,260,668 loans + 33 summary rows (see section 5).
+- **Access:** downloaded automatically on the first run into
+  `data/landing/lendingclub/` and reused afterwards.
+- **Role in the project:** borrower features (including FICO), loan
+  pricing, repayment outcome.
 
 ### FRED unemployment data
 
@@ -32,16 +39,16 @@ should know about.
 - **Access:** public CSV endpoint
   `https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE`.
   No API key is needed, so there is no secret to manage.
-- **Coverage pulled by default:** 2005-01-01 to the latest month.
+- **Coverage pulled by default:** 2005-01-01 to the latest month
+  (262 monthly rows as of 2026-11-29).
 - **Role in the project:** economic context at loan origination.
 
-> **Open questions (team):**
-> 1. Confirm the exact LendingClub file, its link and license.
-> 2. Confirm that `LENDINGCLUB_REQUIRED_COLUMNS` in
->    `src/ingestion/config.py` matches our 27 columns.
-> 3. If we use the common 27-column Kaggle version, it has no FICO score
->    column; decide what the "credit-score-only" baseline uses
->    (e.g. `grade` / `sub_grade`).
+> **Note on the proposal numbers.** The proposal mentions 331,865 loans x
+> 27 columns. That is a filtered, column-selected version of this file,
+> not the raw source. Ingestion keeps the complete file; selecting columns
+> and filtering rows must happen in the cleaning step, in code, so the
+> numbers are reproducible. **TODO (team):** document which filter
+> produced 331,865 rows.
 
 ---
 
@@ -54,20 +61,31 @@ One-time setup (Windows PowerShell; on macOS/Linux use `python3` and
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env      # adjust values if needed
+Copy-Item .env.example .env      # optional: only to override defaults
 ```
 
 Run each source:
 
 ```powershell
-# FRED: downloads directly from the FRED website
+# FRED: downloads directly from the FRED website (~1 second)
 python -m src.ingestion.fred
-python -m src.ingestion.fred --series UNRATE --start 2005-01-01
 
-# LendingClub: first put the file in data/landing/lendingclub/
-python -m src.ingestion.lendingclub --source data/landing/lendingclub/loans.csv
-python -m src.ingestion.lendingclub --force   # rebuild even if unchanged
+# LendingClub: downloads ~1.6 GB from Hugging Face on the first run
+# (a few minutes), then streams it to Parquet (~1 minute)
+python -m src.ingestion.lendingclub
+
+# Re-running is cheap: the downloaded file is reused and, if unchanged,
+# the run is skipped in a few seconds
+python -m src.ingestion.lendingclub
+
+# Force a fresh download and rebuild
+python -m src.ingestion.lendingclub --force
+
+# Use a local copy instead of downloading
+python -m src.ingestion.lendingclub --source data/landing/lendingclub/accepted_2007_to_2018Q4.csv
 ```
+
+Disk space: about 3 GB (CSV in `landing/` + Parquet in `raw/`).
 
 Run the tests (no internet or real data needed):
 
@@ -116,10 +134,10 @@ ingest_unemployment = PythonOperator(
 
 ```
 data/
-├── landing/                         # original files, exactly as received
-│   ├── lendingclub/<file>.csv|.zip
+├── landing/                                # original files, as received
+│   ├── lendingclub/accepted_2007_to_2018Q4.csv
 │   └── fred/UNRATE.csv
-├── raw/                             # Parquet copies: input for cleaning
+├── raw/                                    # Parquet: input for cleaning
 │   ├── lendingclub/
 │   │   ├── loans.parquet
 │   │   └── loans.manifest.json
@@ -127,12 +145,12 @@ data/
 │       ├── unemployment.parquet
 │       └── unemployment.manifest.json
 └── metadata/
-    └── ingestion_runs.jsonl         # one line per run: success/skip/failure
+    └── ingestion_runs.jsonl                # one line per run
 ```
 
 **`data/raw/lendingclub/loans.parquet`**
-- All original columns, **all typed as String**.
-- Values are untouched, e.g. `"13.56%"`, `" 36 months"`.
+- All 151 original columns, **all typed as String**.
+- Values are untouched, e.g. `"13.56%"`, `" 36 months"`, `"675.0"`.
 - Empty cells are null. Type casting happens in the cleaning step.
 
 **`data/raw/fred/unemployment.parquet`**
@@ -151,7 +169,8 @@ repeatable from raw.
 Every successful run writes a manifest next to the Parquet file with:
 
 - `run_id`, `retrieved_at`, `finished_at`
-- `source_url`, `source_file` and `source_sha256` (LendingClub)
+- `source_url`, `download_url`, `source_file`, `source_sha256`
+  (LendingClub)
 - per-series URL, date range, `missing_values` and `missing_dates` (FRED)
 - `row_count`, `column_count`, `columns`, `schema`
 - `null_counts` and `warnings` (LendingClub)
@@ -162,24 +181,27 @@ Every successful run writes a manifest next to the Parquet file with:
 ## 4. Checks performed during ingestion
 
 Nothing is written to `data/raw/` unless all fatal checks pass, and every
-write is atomic (temp file + rename).
+write is atomic (temporary file + rename).
 
 **Fatal checks** (raise `IngestionError`, nothing written):
 
-- Source file missing / unsupported type (LendingClub)
+- Source file missing, download failed, or unsupported file type
+  (LendingClub)
 - FRED unreachable after 3 attempts with exponential backoff;
   client errors such as HTTP 404 fail immediately without retrying
 - Response is not a valid CSV (e.g. an HTML error page) or is the wrong
   FRED series
-- Required columns missing (LendingClub)
+- Required columns missing (checked from the header, before the large
+  file is processed)
 - File has a header but no rows
 - Invalid FRED date or non-numeric value (other than the missing markers)
 - Any FRED series fails -> the whole FRED run fails (all-or-nothing)
 
 **Non-fatal checks** (recorded as warnings in the log and manifest):
 
-- LendingClub row count differs from the expected 331,865
-- Completely empty LendingClub rows
+- LendingClub row count differs from the expected 2,260,701
+- Completely empty rows
+- Columns with no values at all (currently: `member_id`)
 
 **Skips:**
 
@@ -188,39 +210,86 @@ write is atomic (temp file + rename).
 
 ---
 
-## 5. Data limitations (read before modeling)
+## 5. Data facts and limitations (read before cleaning and modeling)
 
-### LendingClub
+### LendingClub: verified facts (2026-11-29)
 
-- **Only approved loans.** Rejected applicants are not in the data, so a
-  model learns only from borrowers LendingClub already accepted
+**Loans per issue year**
+
+| Year | Loans   | Year | Loans   |
+|------|---------|------|---------|
+| 2007 | 603     | 2013 | 134,814 |
+| 2008 | 2,393   | 2014 | 235,629 |
+| 2009 | 5,281   | 2015 | 421,095 |
+| 2010 | 12,537  | 2016 | 434,407 |
+| 2011 | 21,721  | 2017 | 443,579 |
+| 2012 | 53,367  | 2018 | 495,242 |
+
+**`loan_status` values**
+
+| Status                                              | Count     |
+|-----------------------------------------------------|-----------|
+| Fully Paid                                          | 1,076,751 |
+| Current                                             | 878,317   |
+| Charged Off                                         | 268,559   |
+| Late (31-120 days)                                  | 21,467    |
+| In Grace Period                                     | 8,436     |
+| Late (16-30 days)                                   | 4,349     |
+| Does not meet the credit policy. Status:Fully Paid  | 1,988     |
+| Does not meet the credit policy. Status:Charged Off | 761       |
+| Default                                             | 40        |
+| null (summary rows)                                 | 33        |
+
+**What cleaning must handle**
+
+- **33 summary rows.** The last rows of the CSV are not loans: `id`
+  contains text such as `"Total amount funded in policy code 1: ..."`
+  and all other columns are null. Drop rows where `loan_amnt` is null
+  (or `id` is not numeric).
+- **`issue_d` format is `Mon-YYYY`** (e.g. `Dec-2015`). Parse it to a
+  date on the first day of the month (e.g. `2015-12-01`), which also
+  matches FRED's monthly dates.
+- **Numbers stored as text.** `int_rate` has a `%` sign, `term` has a
+  leading space (`" 36 months"`), FICO values look like `"675.0"`.
+- **`member_id` is empty** in every row; drop it.
+- **FICO is complete for all real loans** (`fico_range_low` and
+  `fico_range_high`, 4 points apart). A common single score is their
+  average.
+
+### LendingClub: limitations for modeling
+
+- **Unresolved outcomes (~40% of loans).** `Current`, `Late` and
+  `In Grace Period` loans have no final outcome yet; most are 2017-2018
+  loans. The target should use finished loans (e.g. Fully Paid vs
+  Charged Off/Default). Dropping unresolved loans removes much of the
+  most recent data, which affects chronological splits.
+- **"Does not meet the credit policy" statuses** (2,749 loans): the team
+  must decide whether to map them to Fully Paid / Charged Off or exclude
+  them.
+- **Only approved loans.** Rejected applicants are not in this file, so
+  a model learns only from borrowers LendingClub already accepted
   (selection bias). Findings about "overlooked" borrowers apply within
   this approved population.
-- **Unresolved outcomes.** Loans with statuses such as `Current` or
-  `Late` have no final outcome yet. Modeling must define the target
-  (e.g. Fully Paid vs Charged Off) and how to treat these rows.
 - **Post-origination leakage.** Columns describing what happened after
-  the loan was issued (payments received, recoveries, last payment date,
-  etc.) must be excluded from predictive features.
+  the loan was issued (e.g. `total_pymnt`, `recoveries`,
+  `last_pymnt_d`, `hardship_*`, `settlement_*`) must be excluded from
+  predictive features.
 - **Self-reported fields.** Income and employment length may be
   unverified.
 - **Platform-specific population.** LendingClub ended its peer-to-peer
   lending platform in 2020; results may not generalize to other lenders
   or periods.
-- **Formatting.** Percentages and terms are text (`"13.56%"`,
-  `" 36 months"`); `issue_d` may be in `Mon-YYYY` format. Cleaning must
-  parse them.
 
 ### FRED
 
 - **National, not personal.** `UNRATE` is the U.S. rate; it provides
   economic context, not borrower-level risk. State series (e.g. `CAUR`)
-  can be added via `FRED_SERIES` if we join on borrower state.
+  can be added via `FRED_SERIES` to join on `addr_state`.
 - **Missing month: October 2025.** No unemployment rate exists for
   2025-10 because household survey data was not collected during the
   2025 federal government shutdown. FRED returns an empty value; it is
   kept as `""` in raw and listed in the manifest's `missing_dates`.
-  This does not affect our model, since the LendingClub loans predate it.
+  It does not affect our model: the loans end in 2018.
 - **Publication lag.** The rate for month *M* is published in early
   month *M+1*. To use only information available at origination, join
   each loan to the rate of the **month before** its issue month.
