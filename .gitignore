@@ -1,0 +1,49 @@
+# ---------- Secrets & local config ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kaggle.json
+
+# ---------- Data (never commit data files) ----------
+# Folder structure is kept via .gitkeep; contents are ignored.
+data/**
+!data/**/
+!data/**/.gitkeep
+
+# ---------- Logs ----------
+logs/**
+!logs/.gitkeep
+*.log
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- Notebooks ----------
+.ipynb_checkpoints/
+
+# ---------- Airflow (local runs) ----------
+airflow.db
+airflow.cfg
+airflow-webserver.pid
+standalone_admin_password.txt
+
+# ---------- Streamlit ----------
+.streamlit/secrets.toml
+
+# ---------- OS / editors ----------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
