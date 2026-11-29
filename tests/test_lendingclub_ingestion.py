@@ -155,3 +155,52 @@ def test_row_count_mismatch_is_a_warning_not_an_error(lc_csv, dirs):
 
     assert manifest["status"] == "success"
     assert any("differs from expected" in w for w in manifest["warnings"])
+
+def test_all_null_column_is_reported(dirs):
+    src = dirs["landing"] / "nullcol.csv"
+    header = LC_HEADER + ",member_id"
+    rows = [row + "," for row in LC_ROWS]
+    src.write_text("\n".join([header, *rows]) + "\n")
+
+    manifest = run(src, dirs)
+    assert any("member_id" in w for w in manifest["warnings"])
+
+
+# ---- Download from URL (network replaced by a fake) ----------------------------
+class FakeDownload:
+    def __init__(self, data: bytes):
+        self.data = data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size):
+        yield self.data
+
+
+def test_url_source_is_downloaded_once_and_reused(lc_csv, dirs, monkeypatch):
+    from src.ingestion import lendingclub
+
+    calls = []
+
+    def fake_get(url, stream, timeout):
+        calls.append(url)
+        return FakeDownload(lc_csv.read_bytes())
+
+    monkeypatch.setattr(lendingclub.requests, "get", fake_get)
+    url = "https://example.org/files/accepted.csv"
+
+    first = run(url, dirs)
+    second = run(url, dirs)
+
+    assert first["row_count"] == len(LC_ROWS)
+    assert first["download_url"] == url
+    assert (dirs["landing"] / "accepted.csv").exists()
+    assert second["status"] == "skipped_unchanged"
+    assert len(calls) == 1, "second run must reuse the downloaded file"

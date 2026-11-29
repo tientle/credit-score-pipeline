@@ -1,10 +1,14 @@
 """Ingest LendingClub loan data into the raw Parquet layer.
 
 Flow:
-    source file (CSV / .csv.gz / .zip, local path or URL)
+    source (http(s) URL or local CSV / .csv.gz / .zip)
     -> data/landing/lendingclub/                (original file, untouched)
     -> data/raw/lendingclub/loans.parquet        (all columns, as strings)
     -> data/raw/lendingclub/loans.manifest.json  (lineage + quality facts)
+
+The full dataset is large (~1.7 GB CSV, ~2.26M rows, 151 columns), so the
+CSV is streamed to Parquet with Polars' lazy API instead of being loaded
+into memory at once.
 
 Columns are read as strings on purpose: the raw layer is a faithful copy
 of the source, so values like "13.5%" or " 36 months" are not silently
@@ -12,13 +16,16 @@ changed or turned into nulls by type inference. Casting belongs to the
 cleaning step.
 
 Usage:
+    python -m src.ingestion.lendingclub            # default source from config
     python -m src.ingestion.lendingclub --source data/landing/lendingclub/loans.csv
+    python -m src.ingestion.lendingclub --force    # re-download and rebuild
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import os
 import shutil
 import tempfile
 import zipfile
@@ -37,34 +44,37 @@ from src.ingestion.utils import (
     git_commit,
     new_run_id,
     read_manifest,
-    schema_as_dict,
     sha256_file,
     utc_now_iso,
     validate_columns,
     write_json_atomic,
-    write_parquet_atomic,
 )
 
 SOURCE_NAME = "lendingclub"
 MANIFEST_NAME = "loans.manifest.json"
 SUPPORTED_SUFFIXES = {".csv", ".txt", ".gz", ".zip"}
+DOWNLOAD_CHUNK = 1 << 20  # 1 MB
+DOWNLOAD_LOG_EVERY = 200 * DOWNLOAD_CHUNK  # log progress every 200 MB
 logger = get_logger("ingestion.lendingclub")
 
 
 # ---- Step 1: locate the source file ----------------------------------------
-def _download(url: str, dest_dir: Path) -> Path:
-    name = Path(urlparse(url).path).name or "lendingclub_download.csv"
-    dest = dest_dir / name
+def _download(url: str, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".tmp")
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     logger.info("Downloading %s -> %s", url, dest)
     try:
         with requests.get(url, stream=True, timeout=60) as resp:
             resp.raise_for_status()
+            written = 0
             with open(tmp, "wb") as fh:
-                for chunk in resp.iter_content(chunk_size=1 << 20):
+                for chunk in resp.iter_content(chunk_size=DOWNLOAD_CHUNK):
                     fh.write(chunk)
+                    written += len(chunk)
+                    if written % DOWNLOAD_LOG_EVERY < len(chunk):
+                        logger.info("  downloaded %d MB", written >> 20)
         tmp.replace(dest)
+        logger.info("Download finished (%d MB)", written >> 20)
     except requests.RequestException as exc:
         raise IngestionError(
             f"Could not download LendingClub data from {url}: {exc}"
@@ -72,21 +82,31 @@ def _download(url: str, dest_dir: Path) -> Path:
     finally:
         if tmp.exists():
             tmp.unlink()
-    return dest
 
 
-def resolve_source(source: str, landing_dir: Path) -> Path:
-    """Return a local path for `source`, downloading it first if a URL."""
+def resolve_source(source: str, landing_dir: Path, force: bool = False) -> Path:
+    """Return a local path for `source`.
+
+    For a URL, the file is downloaded into the landing folder once and
+    reused on later runs (use force=True to download it again).
+    """
     if source.startswith(("http://", "https://")):
-        return _download(source, landing_dir)
+        name = Path(urlparse(source).path).name or "lendingclub_download.csv"
+        dest = landing_dir / name
+        if dest.is_file() and not force:
+            logger.info("Using previously downloaded file %s", dest)
+        else:
+            _download(source, dest)
+        path = dest
+    else:
+        path = Path(source).expanduser()
+        if not path.is_file():
+            raise IngestionError(
+                f"LendingClub source file not found: {path}. "
+                "Put the dataset in data/landing/lendingclub/ "
+                "(see docs/data_sources.md) or set LENDINGCLUB_SOURCE."
+            )
 
-    path = Path(source).expanduser()
-    if not path.is_file():
-        raise IngestionError(
-            f"LendingClub source file not found: {path}. "
-            "Put the dataset in data/landing/lendingclub/ "
-            "(see docs/data_sources.md) or set LENDINGCLUB_SOURCE."
-        )
     if path.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise IngestionError(
             f"Unsupported LendingClub file type '{path.suffix}' ({path.name})"
@@ -124,40 +144,86 @@ def materialize_csv(path: Path, workdir: Path) -> Path:
     return path
 
 
-# ---- Step 3: read and check -------------------------------------------------
-def read_raw_csv(csv_path: Path) -> pl.DataFrame:
-    """Read every column as String, exactly as it appears in the file."""
+# ---- Step 3: scan, write and profile ----------------------------------------
+def scan_raw_csv(csv_path: Path) -> tuple[pl.LazyFrame, list[str]]:
+    """Lazily scan the CSV with every column as String.
+
+    Nothing is loaded into memory yet; only the header is read here.
+    """
     try:
-        df = pl.read_csv(
+        lf = pl.scan_csv(
             csv_path,
             infer_schema_length=0,  # 0 = do not guess types: all String
             encoding="utf8-lossy",
         )
+        columns = lf.collect_schema().names()
     except Exception as exc:  # polars raises several error types
         raise IngestionError(
             f"Could not parse {csv_path.name} as CSV: {exc}"
         ) from exc
 
     # A UTF-8 byte-order mark would otherwise stick to the first column name.
-    first = df.columns[0] if df.columns else ""
-    if first.startswith("\ufeff"):
-        df = df.rename({first: first.lstrip("\ufeff")})
-    return df
+    if columns and columns[0].startswith("\ufeff"):
+        clean = columns[0].lstrip("\ufeff")
+        lf = lf.rename({columns[0]: clean})
+        columns = [clean, *columns[1:]]
+    return lf, columns
 
 
-def quality_warnings(df: pl.DataFrame, expected_rows: int | None) -> list[str]:
+def profile_parquet(path: Path) -> dict:
+    """Row count, schema, null counts and empty rows, read from Parquet."""
+    scan = pl.scan_parquet(path)
+    schema = scan.collect_schema()
+    row_count = scan.select(pl.len()).collect().item()
+    null_counts = scan.null_count().collect().row(0, named=True)
+    empty_rows = (
+        scan.filter(pl.all_horizontal(pl.all().is_null()))
+        .select(pl.len())
+        .collect()
+        .item()
+    )
+    return {
+        "row_count": int(row_count),
+        "columns": schema.names(),
+        "schema": {name: str(dtype) for name, dtype in schema.items()},
+        "null_counts": {k: int(v) for k, v in null_counts.items()},
+        "empty_rows": int(empty_rows),
+    }
+
+
+def quality_warnings(profile: dict, expected_rows: int | None) -> list[str]:
     """Non-fatal findings: recorded in the log and manifest, not raised."""
     warnings: list[str] = []
-    if expected_rows is not None and df.height != expected_rows:
+    rows = profile["row_count"]
+    if expected_rows is not None and rows != expected_rows:
         warnings.append(
-            f"Row count {df.height:,} differs from expected {expected_rows:,}."
+            f"Row count {rows:,} differs from expected {expected_rows:,}."
         )
-    empty_rows = df.filter(pl.all_horizontal(pl.all().is_null())).height
-    if empty_rows:
+    if profile["empty_rows"]:
         warnings.append(
-            f"{empty_rows} completely empty row(s) kept for the cleaning step."
+            f"{profile['empty_rows']} completely empty row(s) kept "
+            "for the cleaning step."
         )
+    all_null = [c for c, n in profile["null_counts"].items() if n == rows]
+    if all_null:
+        warnings.append(f"Columns with no values at all: {all_null}")
     return warnings
+
+
+def write_and_profile(lf: pl.LazyFrame, output_path: Path) -> dict:
+    """Stream to a temp Parquet file, check it, then move it into place."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output_path.with_name(output_path.name + ".tmp")
+    try:
+        lf.sink_parquet(tmp, compression="zstd")
+        profile = profile_parquet(tmp)
+        if profile["row_count"] == 0:
+            raise IngestionError("Source file contains a header but no rows.")
+        os.replace(tmp, output_path)  # atomic: readers never see a partial file
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return profile
 
 
 # ---- Public entry point -----------------------------------------------------
@@ -176,7 +242,7 @@ def ingest_lendingclub(
 
     Safe to re-run: if the source file's checksum matches the last
     successful run and the Parquet file exists, the run is skipped.
-    Use force=True to rebuild anyway.
+    Use force=True to re-download (for URLs) and rebuild anyway.
     """
     source = source or config.LENDINGCLUB_SOURCE
     landing_dir = Path(landing_dir or config.LANDING_DIR / SOURCE_NAME)
@@ -194,8 +260,9 @@ def ingest_lendingclub(
     logger.info("[%s] LendingClub ingestion started (source=%s)", run_id, source)
 
     try:
-        # 1) Locate the file and fingerprint it.
-        local_path = resolve_source(source, landing_dir)
+        # 1) Locate (or download) the file and fingerprint it.
+        local_path = resolve_source(source, landing_dir, force=force)
+        logger.info("[%s] Computing SHA-256 of %s", run_id, local_path.name)
         source_sha = sha256_file(local_path)
 
         # 2) Idempotency: skip if this exact file was already ingested.
@@ -223,26 +290,22 @@ def ingest_lendingclub(
             )
             return {**previous, "status": "skipped_unchanged"}
 
-        # 3) Read and validate (nothing is written until checks pass).
+        # 3) Check the header, then stream CSV -> Parquet and profile it.
         with tempfile.TemporaryDirectory() as workdir:
             csv_path = materialize_csv(local_path, Path(workdir))
-            df = read_raw_csv(csv_path)
-
-        if df.height == 0:
-            raise IngestionError(
-                f"{local_path.name} contains a header but no rows."
+            lf, columns = scan_raw_csv(csv_path)
+            validate_columns(columns, required_columns, SOURCE_NAME)
+            logger.info(
+                "[%s] Header OK (%d columns); writing Parquet...",
+                run_id, len(columns),
             )
-        validate_columns(df.columns, required_columns, SOURCE_NAME)
+            profile = write_and_profile(lf, output_path)
 
-        warnings = quality_warnings(df, expected_rows)
+        warnings = quality_warnings(profile, expected_rows)
         for message in warnings:
             logger.warning("[%s] %s", run_id, message)
 
-        # 4) Write Parquet atomically.
-        write_parquet_atomic(df, output_path)
-
-        # 5) Metadata.
-        null_counts = df.null_count().row(0, named=True)
+        # 4) Metadata.
         manifest = {
             "run_id": run_id,
             "status": "success",
@@ -251,6 +314,7 @@ def ingest_lendingclub(
                 "LendingClub loan-level data (raw, all columns as strings)"
             ),
             "source_url": source_url or None,
+            "download_url": source if source.startswith("http") else None,
             "source_file": local_path.name,
             "source_sha256": source_sha,
             "source_size_bytes": local_path.stat().st_size,
@@ -258,11 +322,11 @@ def ingest_lendingclub(
             "finished_at": utc_now_iso(),
             "output_path": str(output_path),
             "output_sha256": sha256_file(output_path),
-            "row_count": df.height,
-            "column_count": df.width,
-            "columns": df.columns,
-            "schema": schema_as_dict(df),
-            "null_counts": {k: int(v) for k, v in null_counts.items()},
+            "row_count": profile["row_count"],
+            "column_count": len(profile["columns"]),
+            "columns": profile["columns"],
+            "schema": profile["schema"],
+            "null_counts": profile["null_counts"],
             "required_columns": required_columns,
             "warnings": warnings,
             "pipeline_version": PIPELINE_VERSION,
@@ -274,7 +338,7 @@ def ingest_lendingclub(
                 "run_id": run_id,
                 "source": SOURCE_NAME,
                 "status": "success",
-                "row_count": df.height,
+                "row_count": profile["row_count"],
                 "source_sha256": source_sha,
                 "output_path": str(output_path),
                 "started_at": started,
@@ -284,7 +348,8 @@ def ingest_lendingclub(
         )
         logger.info(
             "[%s] Wrote %s rows x %s columns -> %s",
-            run_id, f"{df.height:,}", df.width, output_path,
+            run_id, f"{profile['row_count']:,}", len(profile["columns"]),
+            output_path,
         )
         return manifest
 
@@ -318,7 +383,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--force", action="store_true",
-        help="Re-ingest even if the source file is unchanged",
+        help="Re-download (for URLs) and rebuild even if unchanged",
     )
     args = parser.parse_args(argv)
     ingest_lendingclub(args.source, force=args.force)
