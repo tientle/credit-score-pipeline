@@ -1,0 +1,7 @@
+# Ingestion layer
+polars>=1.0,<2.0
+requests>=2.31
+python-dotenv>=1.0
+
+# Testing
+pytest>=8.0

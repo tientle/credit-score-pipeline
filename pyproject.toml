@@ -1,0 +1,12 @@
+[project]
+name = "creditworthiness-pipeline"
+version = "0.1.0"
+description = "Evaluating creditworthiness beyond traditional credit scores: LendingClub + FRED data pipeline"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "integration: hits real external services (run with RUN_INTEGRATION=1)",
+]
