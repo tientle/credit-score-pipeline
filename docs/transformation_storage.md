@@ -9,10 +9,11 @@ Persons 3-5.
 
 ## Branch and integration
 
-This work starts from `feature/data-ingestion`, since ingestion is not yet on
-`main`. Merge the ingestion PR first; then update this branch from `main` and
-review its own changes. Preserve the README links to `data_sources.md` and
-`principles.md` when merging. No changes to `main` are required to run locally.
+This work originally started from `feature/data-ingestion`. The ingestion
+PR [#1](https://github.com/tientle/credit-score-pipeline/pull/1) was reviewed and
+merged into `main` on November 29, 2026, and this branch was then updated from
+`main`. Its PR therefore contains only the transformation/storage additions.
+The README links to `data_sources.md` and `principles.md` are preserved.
 
 ## Run step by step
 
