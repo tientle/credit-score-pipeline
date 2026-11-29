@@ -14,3 +14,8 @@ and economic indicators.
 
 - LendingClub loan data
 - FRED unemployment data
+
+## Documentation
+
+- [Data sources & ingestion](docs/data_sources.md): sources, how to run ingestion, output contract, data facts and limitations
+- [Data engineering principles](docs/principles.md): how the project demonstrates the Undercurrents of Data Engineering
