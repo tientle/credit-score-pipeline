@@ -5,10 +5,9 @@ It defines who can be scored, summarizes default patterns in SQL, and trains
 two logistic regression models on one chronological split. Airflow, CI, and
 the Streamlit dashboard remain with Persons 4 and 5.
 
-The measured comparison is written to `data/analysis/` when the commands
-below are run. Those files are gitignored with the rest of `data/`. This
-document describes the rules and the export columns. It does not invent
-performance numbers.
+The measured comparison for the November 30, 2026 run is committed under
+`data/analysis/`. Raw downloads and Parquet stay out of Git. A later run
+replaces those tables by following the commands below.
 
 ## Population
 
@@ -194,14 +193,15 @@ later run can be compared without opening the full metrics file.
 
 ## Findings
 
-Run the two commands against the published clean snapshot, then read
-`model_metrics.json` and the four summary CSVs. Those files are the
-numbers for the dashboard and the walkthrough. Compare `expanded.roc_auc`
-with `baseline.roc_auc`, and read precision, recall, and the confusion
-matrix at the training-chosen threshold rather than at 0.5. The grade and
-interest-rate CSVs are the descriptive answer to how price lines up with
-observed default. The segment CSV lists cells that cleared the rule above.
-If that file is empty, no cell cleared it.
+These numbers are from clean run `20261130T182042Z-b0178553` on November 30, 2026. Cleaning started from 2,260,701 raw rows, removed 33 summary rows, and kept 2,260,668 loans. Every loan matched an unemployment rate. Of those loans, 1,345,350 had a finished outcome. The other 915,318 stayed unlabeled.
+
+The chronological cutoff is October 1, 2016. Training used 1,062,380 earlier loans, of which 19.5% defaulted. Testing used 282,970 loans issued from that month on, of which 21.8% defaulted.
+
+The credit-score model reached ROC-AUC 0.600, precision 0.260, and recall 0.733 at threshold 0.458. On the test loans it caught 45,230 defaults, missed 16,513, correctly called 92,463 repayments, and falsely flagged 128,764 repayments. The expanded model reached ROC-AUC 0.676, precision 0.318, and recall 0.625 at threshold 0.514. It caught 38,597 defaults, missed 23,146, correctly called 138,638 repayments, and falsely flagged 82,589 repayments. The extra borrower and unemployment fields rank loans better and make a default warning more often correct. They also miss more of the real defaults.
+
+Default rate and interest rate both fall as the credit score rises. Finished loans scored 660–679 defaulted 25.3% of the time at a mean rate of 15.1%. Loans scored 780 or above defaulted 7.1% of the time at a mean rate of 8.2%. The band below 660 contains 2 loans. By letter grade, A defaulted 6.0% of the time at a mean rate of 7.1%, and G defaulted 49.9% of the time at a mean rate of 27.7%. Across interest-rate bins, loans at 5–6% defaulted 3.5% of the time and loans at 28–29% defaulted 50.9% of the time.
+
+One cell met the overlooked-segment rule. Inside the 660–679 band, 26,656 loans with purpose `other` defaulted 25.0% of the time, just under that band's 25.3%, while paying 16.4% interest against the band's 15.1%.
 
 ## Limitations
 
