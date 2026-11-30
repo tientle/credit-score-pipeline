@@ -177,3 +177,10 @@ a dashboard page could display._
 _TBD. Ingestion contributes: both sources are public and need no API
 keys, `.env` and key files are git-ignored, and `.env.example`
 documents settings without real values._
+
+## Transformation and storage implementation
+
+See [Person 2's implementation examples](transformation_storage.md#data-engineering-principles)
+for Polars projection, Parquet compression, COPY loading, data-quality checks,
+transactional reliability, modular interfaces, and lineage. These supplement
+the ingestion principles above.

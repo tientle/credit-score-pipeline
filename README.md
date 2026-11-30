@@ -19,3 +19,22 @@ and economic indicators.
 
 - [Data sources & ingestion](docs/data_sources.md): sources, how to run ingestion, output contract, data facts and limitations
 - [Data engineering principles](docs/principles.md): how the project demonstrates the Undercurrents of Data Engineering
+- [Transformation & PostgreSQL storage](docs/transformation_storage.md): cleaning decisions, setup, validation, and handoff
+- [Data dictionary](docs/data_dictionary.md): clean fields, units, types, and outcome rules
+- [Storage ERD](docs/diagrams/storage_erd.md): primary keys, relationships, and analytical views
+
+## Transformation and storage quick start
+
+After the ingestion scripts finish, from the repository root:
+
+```bash
+python -m pip install -r requirements.txt
+python -m src.transformation.pipeline
+# Configure PostgreSQL in .env first; see the storage guide.
+python -m src.storage.load
+python -m pytest -q
+```
+
+The clean layer retains all valid loans. Modeling features and repayment
+outcomes are separate; Person 3 decides the final training population.
+See the storage guide for the economic publication-lag and revision limitations.
