@@ -263,9 +263,8 @@ write is atomic (temporary file + rename).
   loans. The target should use finished loans (e.g. Fully Paid vs
   Charged Off/Default). Dropping unresolved loans removes much of the
   most recent data, which affects chronological splits.
-- **"Does not meet the credit policy" statuses** (2,749 loans): the team
-  must decide whether to map them to Fully Paid / Charged Off or exclude
-  them.
+- **"Does not meet the credit policy" statuses** (2,749 loans): these stay
+  unlabeled. The analysis does not map them to Fully Paid or Charged Off.
 - **Only approved loans.** Rejected applicants are not in this file, so
   a model learns only from borrowers LendingClub already accepted
   (selection bias). Findings about "overlooked" borrowers apply within
@@ -291,8 +290,9 @@ write is atomic (temporary file + rename).
   kept as `""` in raw and listed in the manifest's `missing_dates`.
   It does not affect our model: the loans end in 2018.
 - **Publication lag.** The rate for month *M* is published in early
-  month *M+1*. To use only information available at origination, join
-  each loan to the rate of the **month before** its issue month.
+  month *M+1*. The clean layer joins each loan to UNRATE from two months
+  before the issue month. That choice is documented in the
+  [storage guide](transformation_storage.md) and is what the model uses.
 - **Revisions.** FRED returns the latest revised values, not the values
   first published. This is a small, known look-ahead risk; real-time
   vintages are available in ALFRED if stricter accuracy is needed.

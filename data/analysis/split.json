@@ -1,0 +1,8 @@
+{
+  "eligible": 1345350,
+  "train": 1062380,
+  "test": 282970,
+  "cutoff": "2016-10-01",
+  "positive_rate_train": 0.19470999077542875,
+  "positive_rate_test": 0.21819627522352192
+}

@@ -11,6 +11,9 @@ kaggle.json
 data/**
 !data/**/
 !data/**/.gitkeep
+# Small published analysis tables. Raw downloads and Parquet stay ignored.
+!data/analysis/*.csv
+!data/analysis/*.json
 
 # ---------- Logs ----------
 logs/**

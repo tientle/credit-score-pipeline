@@ -1,0 +1,72 @@
+{
+  "population": {
+    "eligible": 1345350,
+    "train": 1062380,
+    "test": 282970,
+    "cutoff": "2016-10-01",
+    "positive_rate_train": 0.19470999077542875,
+    "positive_rate_test": 0.21819627522352192
+  },
+  "baseline": {
+    "roc_auc": 0.5996611963894234,
+    "precision": 0.2599514925802039,
+    "recall": 0.7325526780363766,
+    "threshold": 0.458,
+    "confusion_matrix": [
+      [
+        92463,
+        128764
+      ],
+      [
+        16513,
+        45230
+      ]
+    ]
+  },
+  "expanded": {
+    "roc_auc": 0.6758892593439244,
+    "precision": 0.31849388543231066,
+    "recall": 0.6251234957808982,
+    "threshold": 0.514,
+    "confusion_matrix": [
+      [
+        138638,
+        82589
+      ],
+      [
+        23146,
+        38597
+      ]
+    ]
+  },
+  "features": {
+    "baseline": [
+      "fico_score"
+    ],
+    "expanded": [
+      "fico_score",
+      "loan_amount",
+      "term_months",
+      "annual_income",
+      "dti",
+      "unemployment_rate",
+      "emp_length",
+      "home_ownership",
+      "verification_status",
+      "purpose",
+      "application_type",
+      "addr_state"
+    ]
+  },
+  "excluded_as_lender_decisions": [
+    "grade",
+    "sub_grade",
+    "interest_rate"
+  ],
+  "source": {
+    "run_id": "20261130T182042Z-b0178553",
+    "git_commit": "30a4c1ae495a7d432b17652cc066e725eb3a5822",
+    "loans_sha256": "82fca7fe452ac612c255804b2763ecb532265db8b06495abf88448eb1d68aa52",
+    "loan_features_sha256": "70f1be8c409a90ca54c8c50e3f9cc498d653b22203c0582b4aedcc620e0dc717"
+  }
+}
