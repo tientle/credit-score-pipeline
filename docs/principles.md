@@ -184,3 +184,11 @@ See [Person 2's implementation examples](transformation_storage.md#data-engineer
 for Polars projection, Parquet compression, COPY loading, data-quality checks,
 transactional reliability, modular interfaces, and lineage. These supplement
 the ingestion principles above.
+
+## Analysis and modeling implementation
+
+See [Person 3's methodology](analysis_modeling.md#data-engineering-principles)
+for the chronological split, train-only preprocessing, SQL aggregates, and
+the limits on what the accepted-loan population can support. The baseline
+model uses `fico_score` only. The expanded model adds borrower and
+unemployment fields and leaves grade and interest rate out of the classifier.
