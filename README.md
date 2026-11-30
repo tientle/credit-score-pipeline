@@ -22,6 +22,7 @@ and economic indicators.
 - [Transformation & PostgreSQL storage](docs/transformation_storage.md): cleaning decisions, setup, validation, and handoff
 - [Data dictionary](docs/data_dictionary.md): clean fields, units, types, and outcome rules
 - [Storage ERD](docs/diagrams/storage_erd.md): primary keys, relationships, and analytical views
+- [SQL analysis and models](docs/analysis_modeling.md): eligible population, leakage rules, chronological split, and dashboard exports
 
 ## Transformation and storage quick start
 
