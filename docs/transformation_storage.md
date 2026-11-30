@@ -107,8 +107,8 @@ the dashboard and enable TLS for remote database connections.
   stays in USD and interest/DTI stay in percentage points.
 - Retain all valid loans. Provisional target: Fully Paid=0; Charged Off or
   Default=1. Current, late, grace-period, missing/unknown and legacy
-  credit-policy-exception statuses have null targets. Legacy policy outcomes
-  stay identifiable for Person 3 to decide. Do not treat unresolved loans as
+  credit-policy-exception statuses have null targets. Person 3 kept those
+  legacy policy loans unlabeled. Do not treat unresolved loans as
   successful repayments.
 - Keep only the documented origination columns. Exclude payment totals,
   last-payment dates, recoveries, hardship, settlement, and last-pulled FICO
@@ -135,7 +135,8 @@ and missing rates stay null and are flagged. Additional FRED series are ignored
 until they have an explicit mapping and timing policy.
 
 The pipeline does not reproduce the proposal's unexplained 331,865-row filter.
-Person 3 should define and document the final eligible population. Accepted-only
+Person 3's eligible population is finished loans with a FICO score, documented
+in the [analysis guide](analysis_modeling.md). Accepted-only
 selection, unresolved outcomes and self-reported income still limit conclusions.
 
 ## Validation and handoff

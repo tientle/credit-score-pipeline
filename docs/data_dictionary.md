@@ -60,15 +60,16 @@ Contains every loan column above **except** `loan_status`, `default_flag`,
 | economic_data_missing | Boolean | True when the matched rate is null |
 
 `loan_id` is a join key, not a predictive feature. `issue_date` supports
-chronological splitting. Economic keys and missingness flags are metadata;
-Person 3 must explicitly choose model inputs. Loan pricing and grades are
-available at issuance but are lender decisions and should be assessed for
-suitability for the research question.
+chronological splitting. Economic keys and missingness flags are metadata.
+The baseline model uses `fico_score` only. The expanded model adds the
+borrower and unemployment fields and leaves out `interest_rate`, `grade`,
+and `sub_grade`, because those are lender decisions. The full lists are in
+the [analysis guide](analysis_modeling.md).
 
 `credit.loan_analysis` adds the three outcome fields back to the feature view.
-Person 3 can join `loans.parquet` to `loan_features.parquet` on `loan_id` for
-the equivalent file-based dataset, filtering `default_flag IS NOT NULL` for
-the provisional resolved-outcome population.
+The same rows come from joining `loans.parquet` to `loan_features.parquet`
+on `loan_id`. The training population is `default_flag IS NOT NULL` with a
+non-null `fico_score`.
 
 ## Run metadata and quality report
 
