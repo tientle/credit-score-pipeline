@@ -118,3 +118,217 @@ def load_database_summary() -> dict:
     return {
         "total_loans": total_loans
     }
+
+
+# --------------------------------------------------
+# PIPELINE METADATA
+# --------------------------------------------------
+
+@st.cache_data(ttl=300)
+def load_pipeline_metadata():
+    """
+    Load metadata and quality reports from the
+    latest completed transformation run.
+    """
+
+    # Locate the latest run metadata
+    latest_path = CLEAN_DIR / "latest.json"
+
+    if not latest_path.is_file():
+        return None
+
+    with latest_path.open("r") as file:
+        manifest = json.load(file)
+
+    # Identify the latest run directory
+    run_id = manifest["run_id"]
+    run_dir = CLEAN_DIR / "runs" / run_id
+
+    # Locate the corresponding quality report
+    quality_path = run_dir / "quality_report.json"
+
+    if not quality_path.is_file():
+        return None
+
+    with quality_path.open("r") as file:
+        quality_report = json.load(file)
+
+    return {
+        "manifest": manifest,
+        "quality": quality_report
+    }
+
+# --------------------------------------------------
+# DATA QUALITY SUMMARY
+# --------------------------------------------------
+
+def build_validation_summary(quality):
+    """
+    Convert technical data quality results into
+    a reader-friendly summary table.
+    """
+
+    # Retrieve missing-value counts after cleaning
+    null_counts = quality["clean_null_counts"]
+
+    # Map technical report fields to descriptive labels
+    checks = [
+        (
+            "Invalid records rejected",
+            quality["rejected_rows"]
+        ),
+        (
+            "Exact duplicates removed",
+            quality["exact_duplicates_removed"]
+        ),
+        (
+            "Missing loan identifiers",
+            null_counts["loan_id"]
+        ),
+        (
+            "Missing loan issue dates",
+            null_counts["issue_date"]
+        ),
+        (
+            "Missing loan amounts",
+            null_counts["loan_amount"]
+        ),
+        (
+            "Missing FICO scores",
+            null_counts["fico_score"]
+        ),
+        (
+            "Missing economic data matches",
+            quality["economic_data_missing"]
+        ),
+        (
+            "Missing optional columns",
+            len(quality["missing_optional_columns"])
+        )
+    ]
+
+    # Return a structured table for the dashboard
+    return pd.DataFrame(
+        checks,
+        columns=["Validation check", "Result"]
+    )
+
+# --------------------------------------------------
+# MISSING VALUE SUMMARY
+# --------------------------------------------------
+
+def build_missing_values_summary(quality):
+    """
+    Summarize missing borrower information using
+    exact counts and percentages.
+    """
+
+    null_counts = quality["clean_null_counts"]
+    clean_rows = quality["clean_rows"]
+
+    field_labels = {
+        "emp_length": "Employment length",
+        "dti": "Debt-to-income ratio",
+        "annual_income": "Annual income"
+    }
+
+    records = []
+
+    for column, label in field_labels.items():
+
+        count = null_counts[column]
+        percentage = count / clean_rows * 100
+
+        # Preserve small but nonzero percentages
+        formatted_percentage = (
+            "<0.01%"
+            if 0 < percentage < 0.01
+            else f"{percentage:.2f}%"
+        )
+
+        records.append({
+            "Borrower characteristic": label,
+            "Missing records": f"{count:,}",
+            "Percentage missing": formatted_percentage
+        })
+
+    return pd.DataFrame(records)
+
+# --------------------------------------------------
+# PIPELINE TRACEABILITY
+# --------------------------------------------------
+
+def build_traceability_summary(manifest):
+    """
+    Convert transformation metadata into a
+    reader-friendly summary of data provenance.
+    """
+
+    # Format the transformation timestamp
+    from datetime import datetime
+
+    finished_at = datetime.fromisoformat(
+        manifest["finished_at"]
+    )
+
+    formatted_date = finished_at.strftime(
+        "%B %d, %Y, %H:%M UTC"
+    )
+
+    # Retrieve output record counts
+    outputs = manifest["outputs"]
+
+    records = [
+        (
+            "Latest transformation",
+            formatted_date
+        ),
+        (
+            "Loan data source",
+            "LendingClub"
+        ),
+        (
+            "Economic data source",
+            "FRED"
+        ),
+        (
+            "Economic data lag",
+            f"{manifest['economic_lag_months']} months"
+        ),
+        (
+            "Cleaned loan records",
+            f"{outputs['loans']['rows']:,}"
+        ),
+        (
+            "Economic observations",
+            f"{outputs['economy']['rows']:,}"
+        )
+    ]
+
+    return pd.DataFrame(
+        records,
+        columns=["Pipeline information", "Details"]
+    )
+
+# --------------------------------------------------
+# PIPELINE CONSISTENCY
+# --------------------------------------------------
+
+def check_run_consistency(manifest, model_metadata):
+    """
+    Check whether model results were generated
+    from the same transformation run.
+    """
+
+    transformation_run = manifest.get("run_id")
+
+    modeling_run = model_metadata.get(
+        "source", {}
+    ).get("run_id")
+
+    # Missing identifiers prevent verification
+    if not transformation_run or not modeling_run:
+        return None
+
+    # Compare the two run identifiers
+    return transformation_run == modeling_run

@@ -673,3 +673,154 @@ def confusion_matrix_chart(model_results):
     )
 
     return style_chart(fig, height=320)
+
+# --------------------------------------------------
+# PIPELINE RECORD COUNTS
+# --------------------------------------------------
+
+def pipeline_record_chart(raw_rows, clean_rows, eligible_rows):
+    """
+    Compare record counts across the data pipeline,
+    from raw ingestion to model eligibility.
+    """
+
+    stages = [
+        "Raw records",
+        "Cleaned records",
+        "Eligible for modeling"
+    ]
+
+    counts = [
+        raw_rows,
+        clean_rows,
+        eligible_rows
+    ]
+
+    # Calculate the percentage retained at each stage
+    percentages = [
+        count / raw_rows * 100
+        for count in counts
+    ]
+
+    fig = px.bar(
+        x=counts,
+        y=stages,
+        orientation="h",
+        color=stages,
+        text=counts,
+        color_discrete_map={
+            "Raw records": "#245744",
+            "Cleaned records": "#245744",
+            "Eligible for modeling": "#A65D70"
+        }
+    )
+
+    # Include counts and retention rates in tooltips
+    fig.update_traces(
+        texttemplate="%{x:,}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "%{y}<br>"
+            "Records: %{x:,}"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title="Number of records",
+        yaxis_title=None,
+        xaxis_range=[0, raw_rows * 1.25],
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=stages,
+            autorange="reversed"
+        )
+    )
+
+    fig.update_xaxes(
+        tickformat=",d"
+    )
+
+    return style_chart(fig, height=300)
+
+# --------------------------------------------------
+# MISSING BORROWER INFORMATION
+# --------------------------------------------------
+
+def missing_values_chart(null_counts, clean_rows):
+    """
+    Visualize missing borrower information after
+    data cleaning, excluding repayment outcomes.
+    """
+
+    # Translate database column names into
+    # reader-friendly labels
+    field_labels = {
+        "emp_length": "Employment length",
+        "dti": "Debt-to-income ratio",
+        "annual_income": "Annual income"
+    }
+
+    fields = []
+    counts = []
+    percentages = []
+
+    # Calculate the missing-value rate for each field
+    for column, label in field_labels.items():
+
+        count = null_counts[column]
+
+        fields.append(label)
+        counts.append(count)
+        percentages.append(count / clean_rows * 100)
+
+    # Avoid displaying small nonzero values as 0%
+    text_labels = [
+        "<0.01%" if 0 < value < 0.01
+        else f"{value:.2f}%"
+        for value in percentages
+    ]
+
+    fig = px.bar(
+        x=percentages,
+        y=fields,
+        orientation="h",
+        text=text_labels,
+        color_discrete_sequence=["#245744"]
+    )
+
+    # Display exact missing counts in hover tooltips
+    fig.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        customdata=counts,
+        hovertemplate=(
+            "%{y}<br>"
+            "Missing records: %{customdata:,}<br>"
+            "Missing rate: %{x:.4f}%"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title="Percentage of cleaned records",
+        yaxis_title=None,
+        xaxis_range=[
+            0,
+            max(max(percentages) * 1.25, 1)
+        ],
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=fields,
+            autorange="reversed"
+        )
+    )
+
+    fig.update_xaxes(
+        ticksuffix="%"
+    )
+
+    return style_chart(fig, height=280)

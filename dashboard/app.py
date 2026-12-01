@@ -7,7 +7,12 @@ from data_loader import (
     load_csv,
     load_json,
     get_data_mode,
-    load_database_summary
+    load_database_summary,
+    load_pipeline_metadata,
+    build_validation_summary,
+    build_missing_values_summary,
+    build_traceability_summary,
+    check_run_consistency
 )
 
 from charts import (
@@ -18,7 +23,9 @@ from charts import (
     segment_comparison_chart,
     train_test_split_chart,
     precision_recall_chart,
-    confusion_matrix_chart
+    confusion_matrix_chart,
+    pipeline_record_chart,
+    missing_values_chart
 )
 
 
@@ -1339,6 +1346,323 @@ def render_model_comparison():
         )
 
 # --------------------------------------------------
+# DATA QUALITY & PIPELINE PAGE
+# --------------------------------------------------
+
+def render_data_quality():
+    """
+    Communicate data quality, pipeline reliability
+    and the provenance of our analytical datasets.
+    """
+
+    st.markdown(
+        """
+        Reliable analysis begins with reliable data.
+        Our data pipeline combines historical LendingClub
+        loan records with economic information from the
+        Federal Reserve Economic Data (FRED) database.
+
+        This page documents how our data is processed,
+        validated and prepared for predictive modeling.
+        """
+    )
+
+    # Load pipeline metadata and modeling results
+    metadata = load_pipeline_metadata()
+    model_data = load_json("model_metrics.json")
+    split = load_json("split.json")
+
+    # Handle unavailable pipeline metadata gracefully
+    if metadata is None:
+        st.info(
+            "Pipeline metadata is currently unavailable. "
+            "A completed transformation run is required "
+            "to display detailed data quality results."
+        )
+        return
+
+    manifest = metadata["manifest"]
+    quality = metadata["quality"]
+
+    # Extract record counts
+    raw_rows = quality["rows"]
+    clean_rows = quality["clean_rows"]
+    eligible_rows = split["eligible"]
+
+    rejected_rows = quality["rejected_rows"]
+
+    # Verify consistency between transformation and modeling
+    consistency = check_run_consistency(
+        manifest,
+        model_data
+    )
+
+    if consistency is False:
+        st.warning(
+            "The transformation and modeling results "
+            "come from different pipeline runs. "
+            "Record counts may not be directly comparable."
+        )
+
+    elif consistency is None:
+        st.warning(
+            "The consistency of the transformation "
+            "and modeling runs could not be verified."
+        )
+
+    # --------------------------------------------------
+    # RECORD RETENTION
+    # --------------------------------------------------
+
+    st.subheader(
+        "How much data makes it into our analysis?"
+    )
+
+    st.markdown(
+        """
+        Our pipeline prepares raw loan records for
+        analysis by removing invalid records,
+        standardizing information and incorporating
+        economic data.
+        """
+    )
+
+    st.plotly_chart(
+        pipeline_record_chart(
+            raw_rows,
+            clean_rows,
+            eligible_rows
+        ),
+        width="stretch",
+        theme=None
+    )
+
+    st.markdown(
+        f"""
+        Of the **{raw_rows:,} original records**,
+        {rejected_rows:,} were rejected during cleaning,
+        leaving **{clean_rows:,} cleaned records**.
+
+        Our predictive models use {eligible_rows:,}
+        eligible loans, representing approximately
+        **{eligible_rows / raw_rows:.1%}** of the
+        original dataset.
+        """
+    )
+
+    st.caption(
+        "Records excluded from predictive modeling "
+        "are not necessarily invalid. Modeling requires "
+        "loans that meet specific repayment outcome criteria."
+    )
+
+    with st.expander("View record counts"):
+
+        record_table = pd.DataFrame({
+            "Pipeline stage": [
+                "Raw records",
+                "Cleaned records",
+                "Eligible for modeling"
+            ],
+            "Records": [
+                f"{raw_rows:,}",
+                f"{clean_rows:,}",
+                f"{eligible_rows:,}"
+            ]
+        })
+
+        st.table(
+            record_table.set_index("Pipeline stage")
+        )
+
+    # --------------------------------------------------
+    # DATA VALIDATION
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader("How we validate our data")
+
+    st.markdown(
+        """
+        **Data validation** is the process of checking
+        whether information meets predefined requirements
+        before it is used for analysis.
+
+        Our pipeline checks for invalid values,
+        duplicate records and missing information.
+        """
+    )
+
+    validation_table = build_validation_summary(
+        quality
+    )
+
+    st.table(
+        validation_table.set_index("Validation check")
+    )
+
+    st.caption(
+        "Results are generated automatically by the "
+        "pipeline's data quality reporting process."
+    )
+
+    with st.expander("Why were records rejected?"):
+
+        rejection_table = pd.DataFrame([
+            {
+                "Validation issue": reason.replace(
+                    "_", " "
+                ).capitalize(),
+                "Occurrences": count
+            }
+            for reason, count
+            in quality["rejection_reasons"].items()
+        ])
+
+        st.table(
+            rejection_table.set_index("Validation issue")
+        )
+
+        st.caption(
+            "A single record can fail multiple validation "
+            "checks. These counts should not be added "
+            "together to calculate total rejected records."
+        )
+
+    # --------------------------------------------------
+    # MISSING BORROWER INFORMATION
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader(
+        "What information is still missing after cleaning?"
+    )
+
+    st.markdown(
+        """
+        Cleaning a dataset does not necessarily mean
+        that every field contains a value.
+
+        Some borrower characteristics may be unavailable
+        in the original records or may become missing
+        after invalid values are removed.
+        """
+    )
+
+    st.plotly_chart(
+        missing_values_chart(
+            quality["clean_null_counts"],
+            clean_rows
+        ),
+        width="stretch",
+        theme=None
+    )
+
+    st.caption(
+        f"Based on {clean_rows:,} cleaned loan records. "
+        "The chart displays selected borrower characteristics."
+    )
+
+    with st.expander("View missing-value data"):
+
+        missing_table = build_missing_values_summary(
+            quality
+        )
+
+        st.table(
+            missing_table.set_index(
+                "Borrower characteristic"
+            )
+        )
+
+    # Explain missing repayment outcomes separately
+    missing_outcomes = quality[
+        "clean_null_counts"
+    ]["default_flag"]
+
+    st.markdown(
+        f"""
+        Separately, **{missing_outcomes:,} records**
+        ({missing_outcomes / clean_rows:.1%} of cleaned
+        records) do not have an eligible repayment
+        outcome for predictive modeling.
+
+        This reflects our modeling eligibility criteria
+        rather than necessarily indicating poor
+        data quality.
+        """
+    )
+
+    # --------------------------------------------------
+    # DATA LINEAGE AND TRACEABILITY
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader("Tracking where our data comes from")
+
+    st.markdown(
+        """
+        **Data lineage** describes where data originates,
+        how it is transformed and how it contributes
+        to analytical results.
+
+        Each transformation run generates a manifest,
+        or a metadata file that documents the processing
+        run and its output datasets.
+        """
+    )
+
+    traceability_table = build_traceability_summary(
+        manifest
+    )
+
+    st.table(
+        traceability_table.set_index(
+            "Pipeline information"
+        )
+    )
+
+    if consistency is True:
+        st.success(
+            "The recorded transformation and modeling "
+            "run identifiers match."
+        )
+
+    with st.expander("Why use an economic data lag?"):
+
+        st.markdown(
+            f"""
+            Economic statistics are not immediately
+            available when they are measured.
+
+            Our pipeline uses a
+            **{manifest['economic_lag_months']}-month lag**
+            when matching unemployment information
+            to loan records.
+
+            This helps reduce the risk of using
+            information that would not have been
+            available when a loan was issued.
+
+            However, historical revisions to unemployment
+            statistics may still introduce information
+            that was unavailable at the time.
+            """
+        )
+
+    with st.expander("View technical run metadata"):
+
+        st.markdown(
+            f"**Transformation run ID:** "
+            f"`{manifest['run_id']}`"
+        )
+
+        st.json(manifest)
+
+# --------------------------------------------------
 # SIDEBAR NAVIGATION
 # --------------------------------------------------
 
@@ -1386,6 +1710,10 @@ try:
     elif page == "Model Comparison":
         st.title("Model Comparison")
         render_model_comparison()
+
+    elif page == "Data Quality & Pipeline":
+        st.title("Data Quality & Pipeline")
+        render_data_quality()
 
     else:
         st.title(page)
