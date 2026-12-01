@@ -1,8 +1,11 @@
 import streamlit as st
 import psycopg
+import pandas as pd
+from datetime import datetime
 
 from data_loader import (
     load_csv,
+    load_json,
     get_data_mode,
     load_database_summary
 )
@@ -12,7 +15,10 @@ from charts import (
     fico_distribution_chart,
     fico_default_rate_chart,
     interest_default_chart,
-    segment_comparison_chart
+    segment_comparison_chart,
+    train_test_split_chart,
+    precision_recall_chart,
+    confusion_matrix_chart
 )
 
 
@@ -787,6 +793,552 @@ def render_loan_pricing():
     st.caption("Source: LendingClub historical loan records.")
 
 # --------------------------------------------------
+# MODEL FEATURE COMPARISON
+# --------------------------------------------------
+
+def render_feature_comparison(model_data):
+    """
+    Compare the input variables used by each model
+    using the pipeline's exported model metadata.
+    """
+
+    # Retrieve features from the JSON export
+    baseline_features = model_data["features"]["baseline"]
+    expanded_features = model_data["features"]["expanded"]
+
+    # Map technical column names to readable labels
+    feature_labels = {
+        "fico_score": "FICO credit score",
+        "loan_amount": "Loan amount",
+        "term_months": "Loan repayment term",
+        "annual_income": "Annual income",
+        "dti": "Debt-to-income ratio",
+        "unemployment_rate": "Unemployment rate",
+        "emp_length": "Employment length",
+        "home_ownership": "Homeownership status",
+        "verification_status": "Income verification status",
+        "purpose": "Loan purpose",
+        "application_type": "Application type",
+        "addr_state": "State of residence"
+    }
+
+    # Combine both feature lists without duplicates
+    all_features = list(
+        dict.fromkeys(
+            baseline_features + expanded_features
+        )
+    )
+
+    # Build the comparison table dynamically
+    rows = []
+
+    for feature in all_features:
+
+        rows.append({
+            "Input variable": feature_labels.get(
+                feature,
+                feature.replace("_", " ").title()
+            ),
+            "FICO-only model": (
+                "✓ Included"
+                if feature in baseline_features
+                else "—"
+            ),
+            "Expanded model": (
+                "✓ Included"
+                if feature in expanded_features
+                else "—"
+            )
+        })
+
+    # Add a summary row
+    rows.append({
+        "Input variable": "Total input variables",
+        "FICO-only model": str(len(baseline_features)),
+        "Expanded model": str(len(expanded_features))
+    })
+
+    # Convert the rows into a DataFrame
+    table = pd.DataFrame(rows)
+
+    st.table(table.set_index("Input variable"))
+
+    st.caption(
+        "A checkmark indicates that a variable is included "
+        "in the model. A dash indicates that it is not used."
+    )
+
+# --------------------------------------------------
+# MODEL COMPARISON PAGE
+# --------------------------------------------------
+
+def render_model_comparison():
+    """
+    Compare the methodology and predictive performance
+    of the FICO-only and expanded models.
+    """
+
+    # Load model results and metadata
+    model_data = load_json("model_metrics.json")
+    metrics = load_csv("model_metrics.csv")
+    split = load_json("split.json")
+
+    st.markdown(
+        """
+        Can financial and economic information beyond
+        a traditional credit score improve our ability
+        to predict loan default?
+
+        To investigate this question, we trained two
+        **logistic regression models**, a statistical
+        machine learning method used to estimate the
+        likelihood of an outcome, such as loan default.
+        """
+    )
+
+    st.subheader(
+        "What information does each model consider?"
+    )
+
+    st.markdown(
+        """
+        A **feature**, or input variable, is a piece of
+        information that a model uses to make predictions.
+
+        Our baseline model uses only a borrower's FICO
+        credit score, while our expanded model incorporates
+        additional financial, loan and economic information.
+        """
+    )
+
+    render_feature_comparison(model_data)
+
+    with st.expander("Understanding the input variables"):
+
+        st.markdown(
+            """
+            - **FICO score:** A measure of credit risk
+              based on credit history.
+
+            - **Debt-to-income ratio (DTI):** Monthly
+              debt payments relative to monthly income.
+
+            - **Loan repayment term:** The length of
+              time a borrower has to repay a loan.
+
+            - **Income verification status:** Whether
+              and how a borrower's reported income
+              was verified.
+
+            - **Application type:** Whether the loan
+              application was individual or joint.
+
+            - **Unemployment rate:** A measure of
+              broader economic conditions.
+            """
+        )
+
+    st.markdown(
+        """
+        Interest rates, loan grades and subgrades were
+        intentionally excluded because they reflect
+        existing lender decisions.
+
+        Including these variables could cause our models
+        to reproduce information from existing lending
+        assessments rather than independently evaluate
+        repayment risk.
+        """
+    )
+
+        # --------------------------------------------------
+    # MODEL TRAINING AND TESTING
+    # --------------------------------------------------
+
+    st.divider()
+
+    # Format the cutoff date for readability
+    cutoff = datetime.strptime(
+        split["cutoff"],
+        "%Y-%m-%d"
+    ).strftime("%B %d, %Y")
+
+    st.subheader(
+        "Training on historical loans, testing on newer ones"
+    )
+
+    st.markdown(
+        f"""
+        Both models were evaluated using a
+        **chronological split**, meaning loans were
+        divided according to when they were issued
+        rather than randomly assigned.
+
+        Loans issued before **{cutoff}** were used
+        for training, while loans issued on or after
+        that date were used for testing.
+        """
+    )
+
+    st.plotly_chart(
+        train_test_split_chart(split),
+        width="stretch",
+        theme=None
+    )
+
+    # Display exact counts and explain each dataset
+    st.markdown(
+        f"""
+        - **Training data ({split['train']:,} loans):**
+          Used to teach the models to recognize
+          patterns associated with loan default.
+
+        - **Test data ({split['test']:,} loans):**
+          Used to evaluate how well the models
+          perform on previously unseen loans.
+        """
+    )
+
+    st.markdown(
+        """
+        This approach better reflects how a predictive
+        model would be used in practice: learning from
+        historical information to assess future risk.
+        """
+    )
+
+    st.caption(
+        "Both models use the same training and test "
+        "populations to support a consistent comparison."
+    )
+
+        # --------------------------------------------------
+    # MODEL PERFORMANCE
+    # --------------------------------------------------
+
+    st.divider()
+
+    # Extract performance metrics for each model
+    baseline = metrics.loc[
+        metrics["model"] == "baseline"
+    ].iloc[0]
+
+    expanded = metrics.loc[
+        metrics["model"] == "expanded"
+    ].iloc[0]
+
+    # Calculate the improvement in ranking performance
+    auc_difference = (
+        expanded["roc_auc"] - baseline["roc_auc"]
+    )
+
+    st.subheader(
+        "Additional information improves risk prediction"
+    )
+
+    st.markdown(
+        """
+        **ROC-AUC** (Area Under the Receiver Operating
+        Characteristic Curve) measures how well a model
+        distinguishes between loans that default and
+        loans that are repaid.
+
+        A score of 0.5 represents random ranking,
+        while a score of 1.0 represents perfect ranking.
+        Higher scores indicate better performance.
+        """
+    )
+
+    st.plotly_chart(
+        model_auc_chart(metrics),
+        width="stretch",
+        theme=None
+    )
+
+    st.markdown(
+        f"""
+        The expanded model achieved a ROC-AUC of
+        **{expanded['roc_auc']:.3f}**, compared with
+        **{baseline['roc_auc']:.3f}** for the FICO-only
+        model, an improvement of **{auc_difference:.3f}**.
+
+        This suggests that incorporating additional
+        financial, loan and economic information helps
+        distinguish between loans with different
+        repayment outcomes.
+        """
+    )
+
+    st.caption(
+        "ROC-AUC measures ranking performance, "
+        "not the percentage of predictions that are correct."
+    )
+
+    # --------------------------------------------------
+    # PRECISION AND RECALL
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader(
+        "Better predictions involve trade-offs"
+    )
+
+    st.markdown(
+        """
+        While ROC-AUC measures overall ranking ability,
+        precision and recall help us understand how
+        the models perform when classifying individual
+        loans as likely to default.
+
+        - **Precision:** Of all loans predicted to default,
+          what percentage actually defaulted?
+
+        - **Recall:** Of all loans that actually defaulted,
+          what percentage did the model identify?
+        """
+    )
+
+    st.plotly_chart(
+        precision_recall_chart(metrics),
+        width="stretch",
+        theme=None
+    )
+
+    # Calculate differences in percentage points
+    precision_change = (
+        expanded["precision"] - baseline["precision"]
+    ) * 100
+
+    recall_change = (
+        expanded["recall"] - baseline["recall"]
+    ) * 100
+
+    st.markdown(
+        f"""
+        The expanded model's precision increased from
+        **{baseline['precision']:.1%}** to
+        **{expanded['precision']:.1%}**, an improvement
+        of {precision_change:.1f} percentage points.
+
+        However, recall decreased from
+        **{baseline['recall']:.1%}** to
+        **{expanded['recall']:.1%}**, a decrease of
+        {abs(recall_change):.1f} percentage points.
+
+        In other words, a larger proportion of the loans
+        flagged by the expanded model actually defaulted,
+        but the model also missed more actual defaults.
+        """
+    )
+
+    # Explain classification thresholds
+    with st.expander("Understanding classification thresholds"):
+
+        st.markdown(
+            f"""
+            A **classification threshold** is the model
+            score cutoff used to classify a loan as
+            likely to default.
+
+            The two models use different thresholds:
+
+            - FICO-only model: **{baseline['threshold']:.3f}**
+            - Expanded model: **{expanded['threshold']:.3f}**
+
+            Lowering a threshold generally identifies
+            more potential defaults but may also produce
+            more false alarms.
+
+            Raising a threshold generally reduces false
+            alarms but may cause the model to miss more
+            actual defaults.
+
+            Precision and recall therefore depend on
+            both the model and its selected threshold.
+            ROC-AUC evaluates ranking performance
+            across thresholds.
+            """
+        )
+
+    # Provide an accessible numerical alternative
+    with st.expander("View model performance data"):
+
+        performance_table = pd.DataFrame({
+            "Metric": [
+                "ROC-AUC",
+                "Precision",
+                "Recall",
+                "Classification threshold"
+            ],
+            "FICO-only model": [
+                f"{baseline['roc_auc']:.3f}",
+                f"{baseline['precision']:.1%}",
+                f"{baseline['recall']:.1%}",
+                f"{baseline['threshold']:.3f}"
+            ],
+            "Expanded model": [
+                f"{expanded['roc_auc']:.3f}",
+                f"{expanded['precision']:.1%}",
+                f"{expanded['recall']:.1%}",
+                f"{expanded['threshold']:.3f}"
+            ]
+        })
+
+        st.table(performance_table.set_index("Metric"))
+    # --------------------------------------------------
+    # PREDICTION ERRORS
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader(
+        "What kinds of mistakes do the models make?"
+    )
+
+    st.markdown(
+        """
+        A **confusion matrix** compares what a model
+        predicted with what actually happened.
+
+        It helps us understand not only how many
+        predictions were correct, but also the types
+        of mistakes each model makes.
+        """
+    )
+
+    # Allow readers to switch between models
+    selected_model = st.radio(
+        "Select a model",
+        options=[
+            "FICO-only model",
+            "Expanded model"
+        ],
+        index=1,
+        horizontal=True
+    )
+
+    # Retrieve the selected model's results
+    if selected_model == "FICO-only model":
+        selected_results = baseline
+    else:
+        selected_results = expanded
+
+    # Display the selected confusion matrix
+    st.plotly_chart(
+        confusion_matrix_chart(selected_results),
+        width="stretch",
+        theme=None
+    )
+
+    st.caption(
+        "Green indicates correct predictions. "
+        "Pink indicates incorrect predictions. "
+        "Each cell displays the number of loans."
+    )
+
+    # Explain prediction errors in plain language
+    st.markdown(
+        f"""
+        The {selected_model} produced:
+
+        - **{int(selected_results['fp']):,} false alarms:**
+          Loans that were predicted to default but
+          were actually repaid.
+
+        - **{int(selected_results['fn']):,} missed defaults:**
+          Loans that were predicted to be repaid but
+          actually defaulted.
+        """
+    )
+
+    # Provide an accessible alternative to the chart
+    with st.expander("View confusion matrix data"):
+
+        confusion_table = pd.DataFrame(
+            {
+                "Predicted repayment": [
+                    int(selected_results["tn"]),
+                    int(selected_results["fn"])
+                ],
+                "Predicted default": [
+                    int(selected_results["fp"]),
+                    int(selected_results["tp"])
+                ]
+            },
+            index=[
+                "Actually repaid",
+                "Actually defaulted"
+            ]
+        )
+
+        confusion_table.index.name = "Actual outcome"
+
+        st.table(confusion_table)
+
+    # --------------------------------------------------
+    # PRACTICAL IMPLICATIONS
+    # --------------------------------------------------
+
+    st.divider()
+
+    st.subheader("What does this mean for lending?")
+
+    # Calculate differences in prediction errors
+    fewer_false_alarms = int(
+        baseline["fp"] - expanded["fp"]
+    )
+
+    more_missed_defaults = int(
+        expanded["fn"] - baseline["fn"]
+    )
+
+    st.markdown(
+        f"""
+        Compared with the FICO-only model, the expanded
+        model produced **{fewer_false_alarms:,} fewer
+        false alarms**, but **{more_missed_defaults:,}
+        more missed defaults** at the selected
+        classification thresholds.
+
+        In a lending context, incorrectly identifying
+        borrowers as risky could limit access to credit.
+        However, failing to identify borrowers who may
+        default could increase financial losses.
+
+        Our results suggest that information beyond
+        traditional credit scores can improve risk
+        ranking, but choosing how to act on those
+        predictions involves balancing competing goals.
+        """
+    )
+
+    with st.expander("Limitations of our analysis"):
+
+        st.markdown(
+            """
+            - Our dataset contains issued loans, not
+              all loan applicants. We cannot observe
+              repayment outcomes for rejected applicants.
+
+            - The models use different classification
+              thresholds, which influence the number
+              and types of prediction errors.
+
+            - Improved predictive performance does not
+              necessarily demonstrate fairer lending
+              outcomes.
+
+            - Historical relationships may change as
+              economic conditions and borrower
+              characteristics evolve.
+
+            - These models are exploratory and are not
+              intended for production lending decisions.
+            """
+        )
+
+# --------------------------------------------------
 # SIDEBAR NAVIGATION
 # --------------------------------------------------
 
@@ -830,6 +1382,10 @@ try:
     elif page == "Loan Pricing":
         st.title("Loan Pricing")
         render_loan_pricing()
+
+    elif page == "Model Comparison":
+        st.title("Model Comparison")
+        render_model_comparison()
 
     else:
         st.title(page)

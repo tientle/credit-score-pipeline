@@ -416,3 +416,260 @@ def segment_comparison_chart(
     fig.update_yaxes(showgrid=False)
 
     return style_chart(fig, height=250)
+
+# --------------------------------------------------
+# TRAINING AND TESTING SPLIT
+# --------------------------------------------------
+
+def train_test_split_chart(split):
+    """
+    Visualize the proportion of loans allocated
+    to training and testing.
+    """
+
+    train_count = split["train"]
+    test_count = split["test"]
+    total = train_count + test_count
+
+    # Calculate the proportion of loans in each set
+    train_share = train_count / total
+    test_share = test_count / total
+
+    fig = px.bar(
+        x=[train_share, test_share],
+        y=["Loans", "Loans"],
+        color=["Training data", "Test data"],
+        orientation="h",
+        barmode="stack",
+        text=[train_share, test_share],
+        color_discrete_map={
+            "Training data": PRIMARY,
+            "Test data": SECONDARY
+        }
+    )
+
+    # Display percentages inside each bar segment
+    fig.update_traces(
+        texttemplate="%{x:.1%}",
+        textposition="inside",
+        insidetextanchor="middle",
+        textfont=dict(
+            size=16,
+            color="white"
+        ),
+        hovertemplate=(
+            "%{fullData.name}<br>"
+            "Share of loans: %{x:.1%}"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        xaxis_title=None,
+        yaxis_title=None,
+        legend_title_text="",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.05,
+            xanchor="left",
+            x=0
+        ),
+        bargap=0.3
+    )
+
+    # Remove unnecessary axes and gridlines
+    fig.update_xaxes(
+        visible=False,
+        range=[0, 1]
+    )
+
+    fig.update_yaxes(visible=False)
+
+    return style_chart(fig, height=160)
+
+# --------------------------------------------------
+# PRECISION AND RECALL COMPARISON
+# --------------------------------------------------
+
+def precision_recall_chart(metrics):
+    """
+    Compare precision and recall across the
+    FICO-only and expanded models.
+    """
+
+    df = metrics.copy()
+
+    # Replace internal model names with readable labels
+    df["model_name"] = df["model"].map({
+        "baseline": "FICO-only model",
+        "expanded": "Expanded model"
+    })
+
+    # Reshape data from wide to long format
+    # for grouped bar visualization
+    long_df = df.melt(
+        id_vars=["model_name"],
+        value_vars=["precision", "recall"],
+        var_name="metric",
+        value_name="score"
+    )
+
+    long_df["metric"] = long_df["metric"].str.title()
+
+    fig = px.bar(
+        long_df,
+        x="score",
+        y="metric",
+        color="model_name",
+        orientation="h",
+        barmode="group",
+        text="score",
+        color_discrete_map={
+            "FICO-only model": SECONDARY,
+            "Expanded model": PRIMARY
+        },
+        category_orders={
+            "metric": ["Precision", "Recall"],
+            "model_name": [
+                "FICO-only model",
+                "Expanded model"
+            ]
+        }
+    )
+
+    # Display exact percentages directly on the bars
+    fig.update_traces(
+        texttemplate="%{x:.1%}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "%{y}: %{x:.1%}"
+            "<extra>%{fullData.name}</extra>"
+        )
+    )
+
+    fig.update_layout(
+        xaxis_title="Score",
+        yaxis_title=None,
+        yaxis_autorange="reversed",
+        legend_title_text="",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.05,
+            xanchor="left",
+            x=0
+        ),
+        bargap=0.35
+    )
+
+    # Both metrics range from 0% to 100%
+    fig.update_xaxes(
+        tickformat=".0%",
+        range=[0, 1],
+        dtick=0.25
+    )
+
+    fig.update_yaxes(showgrid=False)
+
+    return style_chart(fig, height=330)
+
+
+# --------------------------------------------------
+# CONFUSION MATRIX
+# --------------------------------------------------
+
+def confusion_matrix_chart(model_results):
+    """
+    Visualize correct and incorrect predictions
+    for a selected model.
+    """
+
+    # Rows represent actual outcomes.
+    # Columns represent predicted outcomes.
+    matrix = [
+        [
+            int(model_results["tn"]),
+            int(model_results["fp"])
+        ],
+        [
+            int(model_results["fn"]),
+            int(model_results["tp"])
+        ]
+    ]
+
+    # Use descriptive labels and formatted loan counts
+    cell_labels = [
+        [
+            f"Correct prediction<br>{matrix[0][0]:,}",
+            f"False alarm<br>{matrix[0][1]:,}"
+        ],
+        [
+            f"Missed default<br>{matrix[1][0]:,}",
+            f"Correct prediction<br>{matrix[1][1]:,}"
+        ]
+    ]
+
+    # Encode correctness rather than loan volume
+    correctness = [
+        [1, 0],
+        [0, 1]
+    ]
+
+    fig = px.imshow(
+        correctness,
+        x=[
+            "Predicted repayment",
+            "Predicted default"
+        ],
+        y=[
+            "Actually repaid",
+            "Actually defaulted"
+        ],
+        color_continuous_scale=[
+            [0, "#EAD6D9"],
+            [1, "#E3EDE6"]
+        ],
+        zmin=0,
+        zmax=1,
+        aspect="auto"
+    )
+
+    # Display labels and counts directly in each cell
+    fig.update_traces(
+        text=cell_labels,
+        texttemplate="%{text}",
+        textfont=dict(
+            size=14,
+            color="#29352E"
+        ),
+        customdata=matrix,
+        hovertemplate=(
+            "%{y}<br>"
+            "%{x}<br>"
+            "Loans: %{customdata:,}"
+            "<extra></extra>"
+        ),
+        xgap=4,
+        ygap=4
+    )
+
+    fig.update_layout(
+        coloraxis_showscale=False,
+        xaxis_title=None,
+        yaxis_title=None
+    )
+
+    fig.update_xaxes(
+        side="top",
+        showgrid=False,
+        tickangle=0
+    )
+
+    fig.update_yaxes(
+        showgrid=False,
+        tickangle=0
+    )
+
+    return style_chart(fig, height=320)
