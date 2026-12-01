@@ -10,6 +10,12 @@ traditional credit-score-based lending models with
 models incorporating additional borrower information
 and economic indicators.
 
+**[Explore the Live Interactive Dashboard](https://credit-score-pipeline.streamlit.app/)**
+
+The public dashboard allows users to explore borrower characteristics,
+loan pricing, model performance, and pipeline data quality without
+installing the project or connecting to PostgreSQL.
+
 ## Data Sources
 
 - LendingClub loan data
@@ -24,6 +30,7 @@ and economic indicators.
 - [Storage ERD](docs/diagrams/storage_erd.md): primary keys, relationships, and analytical views
 - [SQL analysis and models](docs/analysis_modeling.md): eligible population, leakage rules, chronological split, and dashboard exports
 - [Infrastructure](docs/infrastructure.md): Docker, Airflow DAG, CI, and end-to-end integration test
+- [Interactive dashboard](docs/dashboard.md): dashboard architecture, data access modes, deployment, accessibility, and automated testing
 
 ## Transformation and storage quick start
 
@@ -79,7 +86,8 @@ Launch the Streamlit dashboard from the project root:
 python -m streamlit run dashboard/app.py
 ```
 
-The dashboard supports a read-only PostgreSQL connection when database credentials are configured and uses exported analytical results for snapshot-based access. Detailed pipeline quality information currently requires locally generated transformation metadata.
+The dashboard supports a read-only PostgreSQL connection when database credentials are configured and uses exported analytical results for
+snapshot-based access. Pipeline quality information is retrieved from locally generated transformation metadata when available, with a published metadata snapshot as a fallback.
 
 Virtual environments and database credentials should not be committed to version control.
 
@@ -136,10 +144,48 @@ docker compose logs --tail=50 dashboard
 
 The dashboard supports two modes:
 
-- **Database mode:** Retrieves database summary information directly from
-  PostgreSQL and uses exported analytical results for visualizations.
-- **Snapshot mode:** Uses exported CSV and JSON files without requiring
-  a running database.
+- **Database mode:** Retrieves database summary information directly from PostgreSQL and uses exported analytical results for visualizations.
+- **Snapshot mode:** Uses exported CSV and JSON files without requiring a running database.
 
-This design supports both local pipeline integration and standalone
-dashboard deployment.
+This design supports both local pipeline integration and standalone dashboard deployment.
+
+## Public Dashboard Deployment
+
+The dashboard is also deployed on Streamlit Community Cloud:
+
+https://credit-score-pipeline.streamlit.app/
+
+The cloud deployment uses the same application code as the local
+Docker deployment but operates in snapshot mode.
+
+### Deployment Configuration
+
+- Entry point: `dashboard/app.py`
+- Python version: 3.11
+- Dependencies: `dashboard/requirements.txt`
+- Analytical exports: `data/analysis/`
+- Pipeline metadata: `dashboard/snapshots/pipeline_metadata.json`
+- Database credentials: Not required
+
+Only aggregate analytical results and pipeline quality metadata are
+published for dashboard consumption. Individual borrower records and
+database credentials are excluded from the published data files.
+
+The public dashboard represents a completed pipeline run rather than
+a live database connection. Updating the published results requires
+regenerating the analytical exports and corresponding metadata snapshot.
+
+### Dashboard Testing
+
+Run the dashboard-specific automated tests:
+
+```bash
+python -m pytest tests/test_dashboard.py -v
+```
+
+The dashboard includes 25 automated tests covering data loading,
+metadata fallback, validation summaries, visualization calculations,
+and application rendering across all five pages.
+
+See the [dashboard documentation](docs/dashboard.md) for additional
+implementation details and limitations.
