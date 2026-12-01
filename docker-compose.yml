@@ -1,19 +1,20 @@
-# Starts the whole system with one command:  docker compose up -d
+# Starts the whole system with one command: docker compose up -d
 #   postgres           -> the database (pipeline data + Airflow's own records)
 #   airflow-init       -> one-time setup: creates Airflow's tables and admin login, then exits
 #   airflow-webserver  -> the Airflow website at http://localhost:8080
 #   airflow-scheduler  -> watches the DAG and actually runs the tasks
+#   dashboard          -> the Streamlit dashboard at http://localhost:8501
 #
 # All passwords come from your .env file (copy .env.example to .env first).
 # `${VAR:?message}` makes Docker stop with a clear error if a value is missing.
 
-x-airflow-env: &airflow-env
-  # --- Airflow settings ---
-  AIRFLOW__CORE__EXECUTOR: LocalExecutor            # run tasks in parallel on this machine
+x-airflow-env: &airflow-env # --- Airflow settings ---
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
   AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?set AIRFLOW_DB_PASSWORD in .env}@postgres:5432/airflow
-  AIRFLOW__CORE__LOAD_EXAMPLES: "false"             # hide Airflow's demo DAGs
-  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true" # nothing runs until you switch it on
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
   AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?set AIRFLOW_SECRET_KEY in .env}
+
   # --- Our pipeline's database connection (read by src/storage/load.py) ---
   # Inside Docker the database's address is the service name "postgres", not localhost.
   POSTGRES_HOST: postgres
@@ -43,18 +44,23 @@ services:
       # Admin account for the database server itself (only used by the init script).
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD in .env}
+
       # Values passed to docker/postgres/init-databases.sh
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?set AIRFLOW_DB_PASSWORD in .env}
       CREDIT_DB: ${POSTGRES_DB:-credit}
       CREDIT_APP_USER: ${POSTGRES_USER:-credit_app}
       CREDIT_APP_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?set DASHBOARD_DB_PASSWORD in .env}
+
     volumes:
-      - pgdata:/var/lib/postgresql/data   # keeps the data when containers stop
+      # Keeps the data when containers stop.
+      - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+
     ports:
       # Reachable from your laptop at localhost:5432 (only from your own machine).
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -93,6 +99,61 @@ services:
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    image: credit-pipeline:latest
+
+    # Override the Airflow image's default entrypoint.
+    entrypoint: ["python", "-m", "streamlit"]
+
+    # Launch the dashboard inside the container.
+    command:
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+
+    working_dir: /opt/airflow/project
+
+    # Use the read-only database connection.
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-credit}
+      DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?set DASHBOARD_DB_PASSWORD in .env}
+      PYTHONPATH: /opt/airflow/project
+
+    # Access dashboard code and pipeline outputs
+    # without allowing the dashboard to modify them.
+    volumes:
+      - ./dashboard:/opt/airflow/project/dashboard:ro
+      - ./data:/opt/airflow/project/data:ro
+      - ./.streamlit:/opt/airflow/project/.streamlit:ro
+
+    # Expose Streamlit to the local machine.
+    ports:
+      - "127.0.0.1:8501:8501"
+
+    # Wait until PostgreSQL is ready.
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    # Monitor whether the Streamlit server is responsive.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
     restart: unless-stopped
 
 volumes:
