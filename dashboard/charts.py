@@ -258,3 +258,161 @@ def fico_default_rate_chart(data, min_loans=100):
     )
 
     return style_chart(fig, height=350)
+
+# --------------------------------------------------
+# INTEREST RATES AND DEFAULT RISK
+# --------------------------------------------------
+
+def interest_default_chart(data):
+    """
+    Visualize the relationship between interest rates
+    and observed default rates across loan groups.
+    """
+
+    df = data.copy()
+
+    # Sort interest rate ranges numerically
+    df = df.sort_values("interest_rate_bin")
+
+    # Calculate the midpoint of each interest rate range
+    # Example: the 5–6% range is plotted at 5.5%
+    df["interest_midpoint"] = (
+        df["interest_rate_bin"] + 0.5
+    )
+
+    # Each point represents an interest rate group.
+    # Circle area represents the number of loans.
+    fig = px.scatter(
+        df,
+        x="interest_midpoint",
+        y="default_rate",
+        size="loans",
+        size_max=35,
+        color_discrete_sequence=[PRIMARY],
+        custom_data=[
+            "interest_rate_label",
+            "loans",
+            "defaults"
+        ]
+    )
+
+    fig.update_traces(
+        marker=dict(
+            opacity=0.8,
+            line=dict(
+                width=1,
+                color=PRIMARY
+            )
+        ),
+        hovertemplate=(
+            "Interest rate: %{customdata[0]}%<br>"
+            "Default rate: %{y:.1%}<br>"
+            "Total loans: %{customdata[1]:,.0f}<br>"
+            "Defaulted loans: %{customdata[2]:,.0f}"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title="Interest rate",
+        yaxis_title="Observed default rate"
+    )
+
+    # Interest rates are already stored as percentages
+    fig.update_xaxes(
+        ticksuffix="%",
+        dtick=5,
+        range=[0, 35]
+    )
+
+    # Default rates are stored as proportions
+    fig.update_yaxes(
+        tickformat=".0%",
+        range=[0, 0.6],
+        dtick=0.1
+    )
+
+    return style_chart(fig, height=420)
+
+# --------------------------------------------------
+# LOAN SEGMENT COMPARISON
+# --------------------------------------------------
+
+def segment_comparison_chart(
+    segment,
+    segment_column,
+    benchmark_column,
+    axis_title,
+    is_proportion=False
+):
+    """
+    Compare a selected loan segment against its
+    overall FICO score group.
+
+    The same function can display interest rates
+    or default rates.
+    """
+
+    # Extract the two values being compared
+    values = [
+        float(segment[benchmark_column]),
+        float(segment[segment_column])
+    ]
+
+    # Convert default rate proportions to percentages
+    if is_proportion:
+        values = [value * 100 for value in values]
+
+        # Generate descriptive labels based on segment type
+    segment_type = str(segment["segment_type"])
+
+    if segment_type == "purpose":
+        segment_type = "Loan purpose"
+    else:
+        segment_type = segment_type.replace("_", " ").title()
+
+    labels = [
+        "All loans in FICO range",
+        f"{segment_type}: {str(segment['segment_value']).title()}"
+    ]
+
+    fig = px.bar(
+        x=values,
+        y=labels,
+        orientation="h",
+        color=labels,
+        text=values,
+        color_discrete_map={
+            labels[0]: PRIMARY,
+            labels[1]: SECONDARY
+        }
+    )
+
+    fig.update_traces(
+        texttemplate="%{x:.2f}%",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "%{y}<br>"
+            "%{x:.2f}%"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title=axis_title,
+        yaxis_title=None,
+        yaxis_autorange="reversed",
+        bargap=0.5
+    )
+
+    fig.update_xaxes(
+        ticksuffix="%",
+        range=[0, max(values) * 1.25]
+    )
+
+    fig.update_yaxes(showgrid=False)
+
+    return style_chart(fig, height=250)

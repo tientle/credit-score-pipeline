@@ -10,7 +10,9 @@ from data_loader import (
 from charts import (
     model_auc_chart,
     fico_distribution_chart,
-    fico_default_rate_chart
+    fico_default_rate_chart,
+    interest_default_chart,
+    segment_comparison_chart
 )
 
 
@@ -471,6 +473,319 @@ def render_borrower_insights():
 
     st.caption("Source: LendingClub historical loan records.")
 
+
+# --------------------------------------------------
+# LOAN PRICING PAGE
+# --------------------------------------------------
+
+def render_loan_pricing():
+    """
+    Explore the relationship between borrowing costs
+    and observed default risk, and identify loan groups
+    that warrant further investigation.
+    """
+
+    # Load analytical exports from the pipeline
+    pricing = load_csv("interest_vs_default.csv")
+    segments = load_csv("overlooked_segments.csv")
+
+    # Sort interest rate groups numerically
+    pricing = pricing.sort_values("interest_rate_bin")
+
+    # Identify the lowest and highest interest rate groups
+    lowest = pricing.iloc[0]
+    highest = pricing.iloc[-1]
+
+    # --------------------------------------------------
+    # INTRODUCTION
+    # --------------------------------------------------
+
+    st.markdown(
+        """
+        An **interest rate** represents the cost of
+        borrowing money, expressed as a percentage.
+
+        Lenders generally charge higher interest rates
+        on loans they perceive to be riskier. But how
+        closely do these borrowing costs align with
+        actual repayment outcomes?
+        """
+    )
+
+    # --------------------------------------------------
+    # INTEREST RATES AND DEFAULT RISK
+    # --------------------------------------------------
+
+    st.subheader(
+        "Loans with higher interest rates tend to default more often"
+    )
+
+    st.markdown(
+        """
+        Each circle represents a group of loans within
+        a one-percentage-point interest rate range.
+        Larger circles represent groups containing more loans.
+        """
+    )
+
+    st.plotly_chart(
+        interest_default_chart(pricing),
+        width="stretch",
+        theme=None
+    )
+
+    # Dynamically describe the relationship
+    st.markdown(
+        f"""
+        Among loans with interest rates between
+        **{lowest['interest_rate_label']}%**, approximately
+        **{lowest['default_rate']:.1%}** defaulted.
+
+        In comparison, loans with interest rates between
+        **{highest['interest_rate_label']}%** had an observed
+        default rate of **{highest['default_rate']:.1%}**.
+
+        This pattern suggests that loan pricing generally
+        aligns with observed repayment risk in this dataset.
+        """
+    )
+
+    st.caption(
+        "This relationship does not establish whether "
+        "higher interest rates contribute to default, "
+        "reflect underlying borrower risk, or both."
+    )
+
+    # Provide an accessible alternative to the scatterplot
+    with st.expander("View underlying data"):
+
+        table = pricing[
+            [
+                "interest_rate_label",
+                "loans",
+                "defaults",
+                "default_rate"
+            ]
+        ].copy()
+
+        table["interest_rate_label"] = (
+            table["interest_rate_label"].astype(str) + "%"
+        )
+
+        table["loans"] = table["loans"].map("{:,}".format)
+
+        table["defaults"] = table["defaults"].map(
+            "{:,}".format
+        )
+
+        table["default_rate"] = table["default_rate"].map(
+            "{:.1%}".format
+        )
+
+        table = table.rename(columns={
+            "interest_rate_label": "Interest rate range",
+            "loans": "Total loans",
+            "defaults": "Defaulted loans",
+            "default_rate": "Default rate"
+        })
+
+        st.table(table.set_index("Interest rate range"))
+
+    st.divider()
+
+    # --------------------------------------------------
+    # POTENTIALLY OVERLOOKED LOAN SEGMENTS
+    # --------------------------------------------------
+
+    st.subheader(
+        "Some loan groups warrant a closer look"
+    )
+
+    st.markdown(
+        """
+        A **loan segment** is a subset of loans that share
+        particular characteristics, such as credit score
+        range or loan purpose.
+
+        Comparing segments within the same credit score
+        range allows us to explore whether loans with
+        similar credit scores experience different
+        borrowing costs and repayment outcomes.
+        """
+    )
+
+    # Handle the possibility that a future pipeline run
+    # does not identify any qualifying segments
+    if segments.empty:
+
+        st.info(
+            "No loan segments meeting the analytical "
+            "pipeline's screening criteria were identified."
+        )
+
+    else:
+
+        # Allow readers to explore additional segments
+        # if future pipeline runs identify more than one
+        segment_index = 0
+
+        if len(segments) > 1:
+
+            segment_index = st.selectbox(
+                "Select a loan segment",
+                options=segments.index.tolist(),
+                format_func=lambda i: (
+                    f"{segments.loc[i, 'segment_type']}: "
+                    f"{segments.loc[i, 'segment_value']} "
+                    f"(FICO {segments.loc[i, 'fico_band']})"
+                )
+            )
+
+        segment = segments.loc[segment_index]
+
+        # Extract the segment's characteristics
+        fico_band = segment["fico_band"]
+        segment_type = segment["segment_type"]
+        segment_value = segment["segment_value"]
+        segment_loans = int(segment["loans"])
+
+        # Use a descriptive label for the segment
+        segment_description = (
+            f"{segment_type.replace('_', ' ').title()}: "
+            f"{str(segment_value).title()}"
+        )
+
+        st.markdown(
+            f"""
+            The analysis identified **{segment_loans:,} loans**
+            within the **{fico_band} FICO score range**
+            belonging to the following segment:
+            **{segment_description}**.
+            """
+        )
+
+        # Explain the meaning of the "other" category
+        if segment_type == "purpose" and segment_value == "other":
+
+            st.markdown(
+                """
+                These loans were categorized under the
+                purpose "other" rather than a more specific
+                purpose such as debt consolidation or
+                home improvement. The aggregated data does
+                not identify their individual intended uses.
+                """
+            )
+
+        # --------------------------------------------------
+        # SEGMENT COMPARISON CHARTS
+        # --------------------------------------------------
+
+        st.plotly_chart(
+            segment_comparison_chart(
+                segment,
+                "mean_interest_rate",
+                "band_mean_interest_rate",
+                "Average interest rate"
+            ),
+            width="stretch",
+            theme=None
+        )
+
+        st.plotly_chart(
+            segment_comparison_chart(
+                segment,
+                "default_rate",
+                "band_default_rate",
+                "Observed default rate",
+                is_proportion=True
+            ),
+            width="stretch",
+            theme=None
+        )
+
+        # Calculate percentage-point differences
+        interest_difference = (
+            segment["mean_interest_rate"]
+            - segment["band_mean_interest_rate"]
+        )
+
+        default_difference = (
+            segment["default_rate"]
+            - segment["band_default_rate"]
+        ) * 100
+
+        # Determine the direction of each difference
+        interest_direction = (
+            "higher" if interest_difference > 0
+            else "lower" if interest_difference < 0
+            else "the same"
+        )
+
+        default_direction = (
+            "higher" if default_difference > 0
+            else "lower" if default_difference < 0
+            else "the same"
+        )
+
+        # Communicate findings in plain language
+        st.markdown(
+            f"""
+            Compared with all loans in the same credit
+            score range, this segment had:
+
+            - An average interest rate of
+              **{segment['mean_interest_rate']:.2f}%**
+              versus **{segment['band_mean_interest_rate']:.2f}%**
+              ({abs(interest_difference):.2f} percentage
+              points {interest_direction}).
+
+            - An observed default rate of
+              **{segment['default_rate']:.2%}**
+              versus **{segment['band_default_rate']:.2%}**
+              ({abs(default_difference):.2f} percentage
+              points {default_direction}).
+            """
+        )
+
+        with st.expander("What is a percentage point?"):
+
+            st.markdown(
+                """
+                A **percentage point** is the absolute
+                difference between two percentages.
+
+                For example, an increase from 15% to 16%
+                is an increase of 1 percentage point.
+
+                This differs from a relative percentage
+                increase, which measures the change
+                relative to the original value.
+                """
+            )
+
+        st.caption(
+            "The overall credit score group includes "
+            "the selected loan segment."
+        )
+
+        st.markdown(
+            """
+            These comparisons can help identify patterns
+            that warrant further investigation. However,
+            differences in income, debt, loan term and
+            other characteristics may help explain
+            differences in borrowing costs.
+
+            This analysis alone does not establish
+            unfair pricing or lending discrimination.
+            """
+        )
+
+    st.divider()
+
+    st.caption("Source: LendingClub historical loan records.")
+
 # --------------------------------------------------
 # SIDEBAR NAVIGATION
 # --------------------------------------------------
@@ -511,6 +826,10 @@ try:
     elif page == "Borrower Insights":
         st.title("Borrower Insights")
         render_borrower_insights()
+
+    elif page == "Loan Pricing":
+        st.title("Loan Pricing")
+        render_loan_pricing()
 
     else:
         st.title(page)
