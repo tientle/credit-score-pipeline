@@ -1682,12 +1682,6 @@ page = st.sidebar.radio(
 
 st.sidebar.divider()
 
-st.sidebar.caption(
-    "Duke University\n\n"
-    "Master in Interdisciplinary Data Science\n\n"
-    "IDS 706 · Data Engineering Final Project"
-)
-
 
 # --------------------------------------------------
 # PAGE ROUTING
