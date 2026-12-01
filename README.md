@@ -23,6 +23,7 @@ and economic indicators.
 - [Data dictionary](docs/data_dictionary.md): clean fields, units, types, and outcome rules
 - [Storage ERD](docs/diagrams/storage_erd.md): primary keys, relationships, and analytical views
 - [SQL analysis and models](docs/analysis_modeling.md): eligible population, leakage rules, chronological split, and dashboard exports
+- [Infrastructure](docs/infrastructure.md): Docker, Airflow DAG, CI, and end-to-end integration test
 
 ## Transformation and storage quick start
 
@@ -42,3 +43,13 @@ outcomes are separate. The training population is finished loans only
 [analysis guide](docs/analysis_modeling.md) for that decision, the
 chronological split, and the measured results. See the storage guide for
 the economic publication-lag and revision limitations.
+
+## Run the full pipeline with Docker and Airflow
+
+```bash
+cp .env.example .env   # set your own passwords
+docker compose up -d --build
+```
+
+Open http://localhost:8080, switch on `credit_score_pipeline`, and trigger it.
+See the [infrastructure guide](docs/infrastructure.md) for details.
