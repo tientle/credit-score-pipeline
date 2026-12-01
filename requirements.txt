@@ -12,3 +12,7 @@ psycopg[binary]>=3.2,<4
 # SQL analysis and logistic models
 scikit-learn>=1.4,<2
 pandas>=2.0,<3
+
+# Dashboard and interactive visualizations
+streamlit>=1.40,<2
+plotly>=5.24,<7
