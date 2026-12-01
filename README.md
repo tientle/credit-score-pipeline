@@ -53,3 +53,32 @@ docker compose up -d --build
 
 Open http://localhost:8080, switch on `credit_score_pipeline`, and trigger it.
 See the [infrastructure guide](docs/infrastructure.md) for details.
+
+## Local Dashboard Development
+
+The dashboard uses Python 3.11 to maintain compatibility with the project's Docker and Airflow environments.
+
+To set up a local development environment:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Verify dependency compatibility:
+
+```bash
+python -m pip check
+```
+
+Launch the Streamlit dashboard from the project root:
+
+```bash
+python -m streamlit run dashboard/app.py
+```
+
+The dashboard supports a read-only PostgreSQL connection when database credentials are configured and uses exported analytical results for snapshot-based access. Detailed pipeline quality information currently requires locally generated transformation metadata.
+
+Virtual environments and database credentials should not be committed to version control.
