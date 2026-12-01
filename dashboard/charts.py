@@ -135,3 +135,126 @@ def model_auc_chart(metrics):
 
     # Apply our shared visual styling
     return style_chart(fig, height=300)
+
+# --------------------------------------------------
+# BORROWER CREDIT SCORE DISTRIBUTION
+# --------------------------------------------------
+
+def fico_distribution_chart(data):
+    """
+    Show the number of analyzed loans in each
+    FICO credit score range.
+    """
+
+    df = data.copy()
+
+    # Preserve the original credit score ordering
+    band_order = df["fico_band"].tolist()
+
+    fig = px.bar(
+        df,
+        x="loans",
+        y="fico_band",
+        orientation="h",
+        text="loans",
+        color_discrete_sequence=[PRIMARY],
+        category_orders={
+            "fico_band": band_order
+        }
+    )
+
+    # Display exact loan counts directly on the chart
+    fig.update_traces(
+        texttemplate="%{x:,.0f}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "FICO range: %{y}<br>"
+            "Number of loans: %{x:,.0f}"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title="Number of loans",
+        yaxis_title="FICO score range",
+        yaxis_autorange="reversed",
+        bargap=0.35
+    )
+
+    # Leave room for numerical labels outside the bars
+    fig.update_xaxes(
+        range=[0, df["loans"].max() * 1.2],
+        tickformat=",d"
+    )
+
+    fig.update_yaxes(showgrid=False)
+
+    return style_chart(fig, height=420)
+
+# --------------------------------------------------
+# DEFAULT RATE BY CREDIT SCORE
+# --------------------------------------------------
+
+def fico_default_rate_chart(data, min_loans=100):
+    """
+    Show observed default rates across FICO score ranges.
+
+    Exclude groups with very small sample sizes to avoid
+    presenting potentially misleading default rates.
+    """
+
+    # Apply a minimum sample size for visualization
+    df = data.loc[data["loans"] >= min_loans].copy()
+
+    # Preserve the original credit score ordering
+    band_order = df["fico_band"].tolist()
+
+    fig = px.line(
+        df,
+        x="fico_band",
+        y="default_rate",
+        markers=True,
+        text="default_rate",
+        color_discrete_sequence=[SECONDARY],
+        category_orders={
+            "fico_band": band_order
+        },
+        custom_data=["loans", "defaults"]
+    )
+
+    # Display percentages and additional context
+    fig.update_traces(
+        line=dict(width=3),
+        marker=dict(size=9),
+        texttemplate="%{y:.1%}",
+        textposition="top center",
+        hovertemplate=(
+            "FICO range: %{x}<br>"
+            "Default rate: %{y:.1%}<br>"
+            "Total loans: %{customdata[0]:,.0f}<br>"
+            "Defaulted loans: %{customdata[1]:,.0f}"
+            "<extra></extra>"
+        )
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title="FICO score range",
+        yaxis_title="Observed default rate"
+    )
+
+    # The data stores default rates as proportions,
+    # so Plotly formats 0.252863 as 25.3%
+    fig.update_yaxes(
+        tickformat=".0%",
+        range=[0, min(1, df["default_rate"].max() * 1.25)]
+    )
+
+    fig.update_xaxes(
+        type="category",
+        showgrid=False
+    )
+
+    return style_chart(fig, height=350)

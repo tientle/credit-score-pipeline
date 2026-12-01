@@ -7,7 +7,11 @@ from data_loader import (
     load_database_summary
 )
 
-from charts import model_auc_chart
+from charts import (
+    model_auc_chart,
+    fico_distribution_chart,
+    fico_default_rate_chart
+)
 
 
 # --------------------------------------------------
@@ -282,6 +286,192 @@ def render_overview():
 
 
 # --------------------------------------------------
+# BORROWER INSIGHTS PAGE
+# --------------------------------------------------
+
+def render_borrower_insights():
+    """
+    Explore the distribution of credit scores and
+    their relationship with observed loan default.
+    """
+
+    # Load aggregated results from the data pipeline
+    fico = load_csv("default_rate_by_fico.csv")
+
+    # Calculate the total number of analyzed loans
+    total_loans = fico["loans"].sum()
+
+    # Calculate the proportion of loans with FICO
+    # scores between 660 and 719
+    selected_bands = ["660-679", "680-699", "700-719"]
+
+    selected_loans = fico.loc[
+        fico["fico_band"].isin(selected_bands),
+        "loans"
+    ].sum()
+
+    selected_share = selected_loans / total_loans
+
+    # Minimum sample size for default rate comparisons
+    min_loans = 100
+
+    eligible = fico.loc[
+        fico["loans"] >= min_loans
+    ].copy()
+
+    # Identify groups with the highest and lowest
+    # observed default rates among eligible groups
+    highest = eligible.loc[
+        eligible["default_rate"].idxmax()
+    ]
+
+    lowest = eligible.loc[
+        eligible["default_rate"].idxmin()
+    ]
+
+    # --------------------------------------------------
+    # INTRODUCTION
+    # --------------------------------------------------
+
+    st.markdown(
+        """
+        A **FICO score** is a measure of credit risk based
+        on a borrower's credit history. Higher scores
+        generally indicate lower perceived lending risk.
+
+        We examine how credit scores are distributed
+        across historical LendingClub loans and how
+        they relate to actual repayment outcomes.
+        """
+    )
+
+    # --------------------------------------------------
+    # CREDIT SCORE DISTRIBUTION
+    # --------------------------------------------------
+
+    st.subheader(
+        "Most analyzed loans have credit scores between 660 and 719"
+    )
+
+    st.markdown(
+        f"""
+        Approximately **{selected_share:.1%}** of the
+        {total_loans:,} analyzed loans fall within this
+        credit score range.
+        """
+    )
+
+    st.plotly_chart(
+        fico_distribution_chart(fico),
+        width="stretch",
+        theme=None
+    )
+
+    st.caption(
+        "Includes loans with known repayment outcomes. "
+        "Each observation represents a loan, not necessarily "
+        "a unique borrower."
+    )
+
+    st.divider()
+
+    # --------------------------------------------------
+    # DEFAULT RATE BY CREDIT SCORE
+    # --------------------------------------------------
+
+    st.subheader(
+        "Higher credit scores are associated with lower default rates"
+    )
+
+    st.markdown(
+        """
+        The **default rate** is the percentage of loans
+        within a group that were classified as defaulted.
+
+        Comparing default rates rather than total defaults
+        allows us to account for differences in the number
+        of loans within each credit score range.
+        """
+    )
+
+    st.plotly_chart(
+        fico_default_rate_chart(
+            fico,
+            min_loans=min_loans
+        ),
+        width="stretch",
+        theme=None
+    )
+
+    # Disclose groups excluded from the visualization
+    excluded = fico.loc[fico["loans"] < min_loans]
+
+    if not excluded.empty:
+        st.caption(
+            f"Credit score groups with fewer than "
+            f"{min_loans} loans are excluded from this "
+            f"chart because their observed default rates "
+            f"may be unstable. All groups remain available "
+            f"in the data table below."
+        )
+
+    # Dynamically communicate the main finding
+    st.markdown(
+        f"""
+        Among the displayed credit score groups, loans
+        in the **{highest['fico_band']}** range had the
+        highest observed default rate
+        (**{highest['default_rate']:.1%}**), compared with
+        **{lowest['default_rate']:.1%}** for loans in the
+        **{lowest['fico_band']}** range.
+
+        Credit scores provide useful information about
+        repayment risk, but even borrowers with high
+        credit scores can default.
+        """
+    )
+
+    # --------------------------------------------------
+    # ACCESSIBLE DATA TABLE
+    # --------------------------------------------------
+
+    with st.expander("View underlying data"):
+
+        table = fico[
+            ["fico_band", "loans", "defaults", "default_rate"]
+        ].copy()
+
+        # Format values for readability
+        table["loans"] = table["loans"].map("{:,}".format)
+        table["defaults"] = table["defaults"].map("{:,}".format)
+
+        table["default_rate"] = table["default_rate"].map(
+            "{:.1%}".format
+        )
+
+        table = table.rename(columns={
+            "fico_band": "FICO score range",
+            "loans": "Total loans",
+            "defaults": "Defaulted loans",
+            "default_rate": "Default rate"
+        })
+
+        st.table(table.set_index("FICO score range"))
+
+    # --------------------------------------------------
+    # INTERPRETATION AND LIMITATIONS
+    # --------------------------------------------------
+
+    st.caption(
+        "These results describe historical LendingClub loans "
+        "with known repayment outcomes. They do not establish "
+        "a causal relationship between credit scores and default "
+        "and may not generalize to all borrowers or loan applicants."
+    )
+
+    st.caption("Source: LendingClub historical loan records.")
+
+# --------------------------------------------------
 # SIDEBAR NAVIGATION
 # --------------------------------------------------
 
@@ -312,20 +502,23 @@ st.sidebar.caption(
 # PAGE ROUTING
 # --------------------------------------------------
 
-if page == "Overview":
+try:
 
-    st.title("Beyond the Credit Score")
-
-    try:
+    if page == "Overview":
+        st.title("Beyond the Credit Score")
         render_overview()
 
-    except FileNotFoundError:
-        st.error(
-            "Required analytical data is missing. "
-            "Please run the data pipeline or provide "
-            "the analytical exports."
-        )
+    elif page == "Borrower Insights":
+        st.title("Borrower Insights")
+        render_borrower_insights()
 
-else:
-    st.title(page)
-    st.info("This section is under development.")
+    else:
+        st.title(page)
+        st.info("This section is under development.")
+
+except FileNotFoundError:
+    st.error(
+        "Required analytical data is missing. "
+        "Please run the data pipeline or provide "
+        "the analytical exports."
+    )
