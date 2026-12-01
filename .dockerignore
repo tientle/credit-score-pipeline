@@ -1,0 +1,12 @@
+# Keep the image small and free of secrets: never copy these into it.
+.git
+.env
+.env.*
+!.env.example
+data/
+logs/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
