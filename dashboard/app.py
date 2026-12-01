@@ -1384,6 +1384,19 @@ def render_data_quality():
     manifest = metadata["manifest"]
     quality = metadata["quality"]
 
+    # Identify the source of the displayed pipeline metadata.
+# Public deployments use a published aggregate snapshot.
+    if metadata["source"] == "snapshot":
+        st.info(
+            "You are viewing a published snapshot of the pipeline's "
+            "data quality results. These results reflect a completed "
+            "pipeline run and are not updated in real time."
+        )
+    else:
+        st.caption(
+            "Source: Locally generated pipeline metadata."
+        )
+
     # Extract record counts
     raw_rows = quality["rows"]
     clean_rows = quality["clean_rows"]

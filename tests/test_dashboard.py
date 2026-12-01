@@ -116,24 +116,118 @@ def test_missing_json(tmp_path, monkeypatch):
         data_loader.load_json("nonexistent.json")
 
 
-def test_missing_pipeline_metadata(
-    tmp_path,
-    monkeypatch
-):
-    """Verify graceful handling of unavailable metadata."""
+def test_missing_pipeline_metadata(tmp_path, monkeypatch):
+    """Return None when neither metadata source is available."""
 
+    # Simulate missing local pipeline outputs.
+    monkeypatch.setattr(
+        data_loader, "CLEAN_DIR", tmp_path
+    )
+
+    # Simulate a missing published snapshot.
     monkeypatch.setattr(
         data_loader,
-        "CLEAN_DIR",
-        tmp_path
+        "SNAPSHOT_PATH",
+        tmp_path / "missing_snapshot.json"
+    )
+
+    data_loader.load_pipeline_metadata.clear()
+
+    assert data_loader.load_pipeline_metadata() is None
+
+def test_pipeline_metadata_snapshot(tmp_path, monkeypatch):
+    """Use the published snapshot when local metadata is unavailable."""
+
+    snapshot = {
+        "manifest": {
+            "run_id": "test-snapshot-run"
+        },
+        "quality": {
+            "clean_rows": 990
+        }
+    }
+
+    # Create a temporary published snapshot.
+    snapshot_path = tmp_path / "pipeline_metadata.json"
+
+    snapshot_path.write_text(
+        json.dumps(snapshot),
+        encoding="utf-8"
+    )
+
+    # Redirect the loader to temporary test files.
+    monkeypatch.setattr(
+        data_loader, "CLEAN_DIR", tmp_path
+    )
+
+    monkeypatch.setattr(
+        data_loader, "SNAPSHOT_PATH", snapshot_path
     )
 
     data_loader.load_pipeline_metadata.clear()
 
     result = data_loader.load_pipeline_metadata()
 
-    assert result is None
+    assert result["source"] == "snapshot"
+    assert result["manifest"]["run_id"] == "test-snapshot-run"
+    assert result["quality"]["clean_rows"] == 990
 
+def test_local_metadata_priority(tmp_path, monkeypatch):
+    """Prefer local pipeline metadata over a published snapshot."""
+
+    # Create local transformation metadata.
+    manifest = {
+        "run_id": "test-local-run"
+    }
+
+    quality = {
+        "clean_rows": 1000
+    }
+
+    (tmp_path / "latest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8"
+    )
+
+    # Create the corresponding local run directory.
+    run_dir = tmp_path / "runs" / "test-local-run"
+    run_dir.mkdir(parents=True)
+
+    (run_dir / "quality_report.json").write_text(
+        json.dumps(quality),
+        encoding="utf-8"
+    )
+
+    # Create an older published snapshot.
+    snapshot_path = tmp_path / "pipeline_metadata.json"
+
+    snapshot_path.write_text(
+        json.dumps({
+            "manifest": {
+                "run_id": "test-snapshot-run"
+            },
+            "quality": {
+                "clean_rows": 990
+            }
+        }),
+        encoding="utf-8"
+    )
+
+    monkeypatch.setattr(
+        data_loader, "CLEAN_DIR", tmp_path
+    )
+
+    monkeypatch.setattr(
+        data_loader, "SNAPSHOT_PATH", snapshot_path
+    )
+
+    data_loader.load_pipeline_metadata.clear()
+
+    result = data_loader.load_pipeline_metadata()
+
+    assert result["source"] == "local"
+    assert result["manifest"]["run_id"] == "test-local-run"
+    assert result["quality"]["clean_rows"] == 1000
 
 # --------------------------------------------------
 # DATA SOURCE MODES

@@ -22,6 +22,14 @@ load_dotenv(PROJECT_ROOT / ".env")
 ANALYSIS_DIR = PROJECT_ROOT / "data" / "analysis"
 CLEAN_DIR = PROJECT_ROOT / "data" / "clean"
 
+# Portable metadata for standalone dashboard deployments
+SNAPSHOT_PATH = (
+    PROJECT_ROOT
+    / "dashboard"
+    / "snapshots"
+    / "pipeline_metadata.json"
+)
+
 
 @st.cache_data(ttl=300)
 def load_csv(filename: str) -> pd.DataFrame:
@@ -127,36 +135,59 @@ def load_database_summary() -> dict:
 @st.cache_data(ttl=300)
 def load_pipeline_metadata():
     """
-    Load metadata and quality reports from the
-    latest completed transformation run.
+    Load pipeline metadata from the latest local transformation
+    run or fall back to a published metadata snapshot.
     """
 
-    # Locate the latest run metadata
+    # Prioritize locally generated pipeline metadata.
     latest_path = CLEAN_DIR / "latest.json"
 
-    if not latest_path.is_file():
-        return None
+    if latest_path.is_file():
 
-    with latest_path.open("r") as file:
-        manifest = json.load(file)
+        with latest_path.open("r", encoding="utf-8") as file:
+            manifest = json.load(file)
 
-    # Identify the latest run directory
-    run_id = manifest["run_id"]
-    run_dir = CLEAN_DIR / "runs" / run_id
+        # Locate the quality report for the same run.
+        run_id = manifest["run_id"]
 
-    # Locate the corresponding quality report
-    quality_path = run_dir / "quality_report.json"
+        quality_path = (
+            CLEAN_DIR
+            / "runs"
+            / run_id
+            / "quality_report.json"
+        )
 
-    if not quality_path.is_file():
-        return None
+        if quality_path.is_file():
 
-    with quality_path.open("r") as file:
-        quality_report = json.load(file)
+            with quality_path.open(
+                "r", encoding="utf-8"
+            ) as file:
+                quality_report = json.load(file)
 
-    return {
-        "manifest": manifest,
-        "quality": quality_report
-    }
+            return {
+                "manifest": manifest,
+                "quality": quality_report,
+                "source": "local"
+            }
+
+    # Fall back to the published aggregate snapshot.
+    # This supports deployments without a local pipeline.
+    if SNAPSHOT_PATH.is_file():
+
+        with SNAPSHOT_PATH.open(
+            "r", encoding="utf-8"
+        ) as file:
+            snapshot = json.load(file)
+
+        return {
+            "manifest": snapshot["manifest"],
+            "quality": snapshot["quality"],
+            "source": "snapshot"
+        }
+
+    # Neither source is available.
+    # The dashboard will display its existing empty state.
+    return None
 
 # --------------------------------------------------
 # DATA QUALITY SUMMARY
