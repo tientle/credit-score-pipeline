@@ -50,3 +50,7 @@ standalone_admin_password.txt
 Thumbs.db
 .vscode/
 .idea/
+
+# Python virtual environments
+.venv/
+.venv-backup/

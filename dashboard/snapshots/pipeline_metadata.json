@@ -1,0 +1,52 @@
+{
+  "manifest": {
+    "run_id": "20261201T193548Z-c7da0e34",
+    "finished_at": "2026-12-01T19:35:57+00:00",
+    "git_commit": null,
+    "economic_lag_months": 2,
+    "outputs": {
+      "loans": {
+        "rows": 2260668
+      },
+      "economy": {
+        "rows": 262
+      }
+    }
+  },
+  "quality": {
+    "rows": 2260701,
+    "clean_rows": 2260668,
+    "rejected_rows": 33,
+    "rejection_reasons": {
+      "invalid_id": 33,
+      "invalid_issue_date": 33,
+      "invalid_loan_amount": 33
+    },
+    "exact_duplicates_removed": 0,
+    "clean_null_counts": {
+      "loan_id": 0,
+      "issue_date": 0,
+      "loan_amount": 0,
+      "term_months": 0,
+      "interest_rate": 0,
+      "grade": 0,
+      "sub_grade": 0,
+      "annual_income": 4,
+      "dti": 1713,
+      "fico_low": 0,
+      "fico_high": 0,
+      "fico_score": 0,
+      "loan_status": 0,
+      "default_flag": 915318,
+      "credit_policy_exception": 0,
+      "emp_length": 146907,
+      "home_ownership": 0,
+      "verification_status": 0,
+      "purpose": 0,
+      "addr_state": 0,
+      "application_type": 0
+    },
+    "economic_data_missing": 0,
+    "missing_optional_columns": []
+  }
+}
