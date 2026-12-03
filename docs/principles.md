@@ -114,9 +114,11 @@ state, and produced by which code?*
   (loans per year, `loan_status` distribution) and known limitations
   (unresolved outcomes, selection bias, post-origination leakage, FRED
   publication lag).
-- **Data stays out of Git.** `.gitignore` excludes everything under
-  `data/` and `logs/` (only `.gitkeep` files are tracked), so no dataset
-  is published with the code.
+- **Loan-level data stays out of Git.** `.gitignore` excludes raw
+  downloads, raw and clean Parquet files, and logs, so no loan-level
+  data is published with the code. Only small aggregate analytical
+  exports (`data/analysis/*.csv` and `*.json`) are committed, because
+  the public dashboard reads them.
 
 **Transformation, storage and dashboard:**
 

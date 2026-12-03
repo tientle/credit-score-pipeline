@@ -293,8 +293,9 @@ write is atomic (temporary file + rename).
   month *M+1*, and LendingClub records only the issue month, not the
   exact date. The transformation step therefore joins each loan to the
   rate from **two months before** its issue month (e.g. a January 2016
-  loan uses November 2015), so the rate was already published when the
-  loan was issued. That choice is documented in the
+  loan uses November 2015). This is a conservative approximation of
+  publication timing, not a guarantee: historical release dates are not
+  verified, and FRED returns later-revised values. That choice is documented in the
   [storage guide](transformation_storage.md) and is what the model uses.
 - **Revisions.** FRED returns the latest revised values, not the values
   first published. This is a small, known look-ahead risk; real-time
