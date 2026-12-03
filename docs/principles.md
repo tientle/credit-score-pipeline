@@ -1,19 +1,18 @@
 # Undercurrents of Data Engineering
 
 How our project demonstrates key data engineering principles, with
-concrete examples from the code. Each team member fills in the
-principles of their component.
+concrete examples from the code, grouped by pipeline component.
 
-| Principle       | Main component(s)          | Owner                       |
-|-----------------|----------------------------|-----------------------------|
-| Reliability     | Ingestion, orchestration   | Gulnar (ingestion), TBD     |
-| Data governance | Ingestion, storage         | Gulnar (ingestion), TBD     |
-| Reusability     | Ingestion, transformation  | Gulnar (ingestion), TBD     |
-| Scalability     | Ingestion, storage, transformation | Gulnar (ingestion), TBD |
-| Efficiency      | Ingestion, transformation  | Gulnar (ingestion), TBD     |
-| Modularity      | All                        | TBD                         |
-| Observability   | Orchestration, dashboard   | TBD                         |
-| Security        | Storage, CI/CD             | TBD                         |
+| Principle       | Components with examples below                              |
+|-----------------|-------------------------------------------------------------|
+| Reliability     | Ingestion, transformation, storage, orchestration, CI, dashboard |
+| Data governance | Ingestion, transformation, storage, dashboard               |
+| Reusability     | Ingestion, transformation, storage, dashboard               |
+| Scalability     | Ingestion, transformation, storage, modeling                |
+| Efficiency      | Ingestion, storage, analysis, orchestration, dashboard      |
+| Modularity      | All components                                              |
+| Observability   | Ingestion, transformation, orchestration, CI, dashboard     |
+| Security        | Ingestion, storage, infrastructure, dashboard               |
 
 ---
 
@@ -68,6 +67,28 @@ bad or partial data.*
     151 columns and 262 FRED monthly observations, plus an optional live
     FRED test (`pytest -m integration`).
 
+**Transformation and storage:**
+
+- Malformed required values are rejected, and conflicting records for
+  the same loan ID stop publication.
+- A completed clean run is published atomically through `latest.json`;
+  a failed run keeps the previous successful pointer.
+- PostgreSQL loading verifies clean-file checksums and row counts, then
+  upserts in a single transaction. Database constraints enforce ranges,
+  FICO consistency and outcome mapping, an advisory lock serializes
+  loaders, and failures roll back.
+
+**Orchestration, CI and dashboard:**
+
+- Airflow tasks retry once after two minutes (FRED twice, on top of its
+  request-level retries), and a failed task blocks all downstream tasks.
+- GitHub Actions runs the full test suite (82 tests) on every push and
+  pull request to `main`, including expected failures and an end-to-end
+  test that moves 252 synthetic loans through every stage.
+- The dashboard falls back to the published metadata snapshot when a
+  local quality report is missing, and Docker checks its health endpoint
+  every 30 seconds.
+
 ## Data governance
 
 *We can always answer: where did this data come from, when, in what
@@ -79,8 +100,9 @@ state, and produced by which code?*
   `*.manifest.json` with dataset page and download URL, retrieval time
   (UTC), source and output SHA-256 checksums, row/column counts, schema,
   null counts, missing dates, warnings, pipeline version and Git commit.
-  Any number in our report can be traced back to an exact source file
-  and code version.
+  Any number in our report can be traced back to an exact source file.
+  The Git commit is recorded for local runs; inside Docker the field is
+  null because the container has no Git metadata (a known limitation).
 - **Audit log.** `data/metadata/ingestion_runs.jsonl` records every run
   (success, skip or failure with the error message).
 - **Immutable raw layer.** Original files stay in `data/landing/`;
@@ -92,9 +114,22 @@ state, and produced by which code?*
   (loans per year, `loan_status` distribution) and known limitations
   (unresolved outcomes, selection bias, post-origination leakage, FRED
   publication lag).
-- **Data stays out of Git.** `.gitignore` excludes everything under
-  `data/` and `logs/` (only `.gitkeep` files are tracked), so no dataset
-  is published with the code.
+- **Loan-level data stays out of Git.** `.gitignore` excludes raw
+  downloads, raw and clean Parquet files, and logs, so no loan-level
+  data is published with the code. Only small aggregate analytical
+  exports (`data/analysis/*.csv` and `*.json`) are committed, because
+  the public dashboard reads them.
+
+**Transformation, storage and dashboard:**
+
+- The data dictionary (`docs/data_dictionary.md`) documents field types,
+  units and outcome eligibility rules.
+- Transformation manifests and quality reports record input and output
+  checksums, rejected records and missing values for every run.
+- Unresolved loan outcomes are kept as null rather than treated as
+  repayments.
+- The public dashboard publishes aggregate results only, never
+  individual loan records.
 
 ## Reusability
 
@@ -124,6 +159,16 @@ without code changes.*
   series is a configuration change (`FRED_SERIES=UNRATE,CAUR`), not a
   schema change.
 
+**Transformation, storage and dashboard:**
+
+- Every stage has a Python/CLI entry point and a documented Parquet
+  contract, so it can run on its own or through Airflow.
+- The SQL views `credit.loan_features` (inputs only) and
+  `credit.loan_analysis` (inputs plus outcomes) serve both the SQL
+  analysis and future downstream consumers.
+- The dashboard reuses the same data loaders and chart helpers across
+  all five pages.
+
 ## Scalability
 
 *The pipeline handles data much larger than memory.*
@@ -140,7 +185,14 @@ without code changes.*
 - **Statistics from Parquet.** Row counts and null counts are computed
   from the columnar Parquet file, not by re-reading the CSV.
 
-_TBD: storage and transformation._
+**Transformation, storage and modeling:**
+
+- Transformation projects only the selected clean columns from Parquet.
+- PostgreSQL loading streams records through `COPY` into temporary
+  tables instead of inserting rows one by one.
+- Known limit: deduplication, model frames and dense one-hot encoding
+  still use memory proportional to the data size, so arbitrary-scale
+  processing is not established.
 
 ## Efficiency
 
@@ -157,38 +209,85 @@ _TBD: storage and transformation._
   compression, which is smaller than CSV and much faster to query by
   column.
 
-_TBD: transformation._
+**Storage, analysis, orchestration and dashboard:**
+
+- Bulk `COPY` loads PostgreSQL much faster than row-by-row inserts.
+- SQL aggregates are precomputed and exported as small CSV files, so the
+  dashboard never reprocesses millions of loan records.
+- The two ingestion tasks run in parallel in Airflow.
+- The dashboard caches data reads for five minutes.
 
 ## Modularity
 
-_TBD. Ingestion contributes: one module per source (`fred.py`,
-`lendingclub.py`) on top of shared `utils.py` and `config.py`, each
-exposed as a single entry-point function._
+*Each component has one responsibility and a defined interface.*
+
+- **Ingestion:** one module per source (`fred.py`, `lendingclub.py`) on
+  top of shared `utils.py` and `config.py`, each exposed as a single
+  entry-point function.
+- **Pipeline:** ingestion, transformation, storage, modeling and the
+  dashboard are separate modules that hand data to each other through
+  documented Parquet files, SQL views and analytical exports.
+- **Orchestration:** Airflow tasks are thin wrappers that call each
+  component's public function instead of duplicating its logic, and
+  import heavy libraries only when the task runs.
+- **Dashboard:** application layout (`dashboard/app.py`), data loading
+  (`dashboard/data_loader.py`) and charts (`dashboard/charts.py`) are
+  separate.
 
 ## Observability
 
-_TBD. Ingestion contributes: structured logs (`logs/ingestion.log`), a
-run ID on every log line, download progress messages, warnings for data
-anomalies, and the run log (`data/metadata/ingestion_runs.jsonl`), which
-a dashboard page could display._
+*Failures, data quality and lineage are visible, not hidden.*
+
+- **Ingestion:** structured logs (`logs/ingestion.log`), a run ID on
+  every log line, download progress messages, warnings for data
+  anomalies, and the run log (`data/metadata/ingestion_runs.jsonl`).
+- **Transformation:** quality reports record rejected records, missing
+  values and record counts for every run.
+- **Orchestration and CI:** Airflow shows task states, retries and
+  failures; GitHub Actions shows test and container-build results for
+  every push.
+- **Dashboard:** the Data Quality page shows processed and rejected
+  records, missing values and run IDs. Comparing transformation and
+  model run IDs confirms that the displayed results come from the same
+  pipeline run.
 
 ## Security
 
-_TBD. Ingestion contributes: both sources are public and need no API
-keys, `.env` and key files are git-ignored, and `.env.example`
-documents settings without real values._
+*Access is limited to what each part needs.*
 
-## Transformation and storage implementation
+- **Ingestion:** both sources are public and need no API keys; `.env`
+  and key files are git-ignored, and `.env.example` documents settings
+  without real values.
+- **Database:** separate PostgreSQL roles for Airflow metadata, the
+  pipeline owner and the dashboard; the dashboard role is read-only.
+- **Infrastructure:** `.env` is also excluded from the Docker build
+  context, and local service ports are bound to the loopback interface.
+- **Dashboard:** the public snapshot mode needs no database password and
+  exposes only aggregate results.
+- **Known limit:** this is a local research setup. External deployment
+  would need TLS, managed secrets, hardened network access and
+  operational monitoring.
+
+---
+
+## Component documentation
+
+### Transformation and storage implementation
 
 See [Person 2's implementation examples](transformation_storage.md#data-engineering-principles)
 for Polars projection, Parquet compression, COPY loading, data-quality checks,
 transactional reliability, modular interfaces, and lineage. These supplement
 the ingestion principles above.
 
-## Analysis and modeling implementation
+### Analysis and modeling implementation
 
 See [Person 3's methodology](analysis_modeling.md#data-engineering-principles)
 for the chronological split, train-only preprocessing, SQL aggregates, and
 the limits on what the accepted-loan population can support. The baseline
 model uses `fico_score` only. The expanded model adds borrower and
 unemployment fields and leaves grade and interest rate out of the classifier.
+
+### Infrastructure and dashboard
+
+See [infrastructure.md](infrastructure.md) for Docker, Airflow and CI, and
+[dashboard.md](dashboard.md) for the dashboard's deployment modes and tests.
